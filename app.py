@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from contextlib import asynccontextmanager
 import pandas as pd
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -18,6 +19,7 @@ from src.ucl import service as ucl_service
 from src.ucl import tournament as ucl_tournament
 from src.ucl import league_stage as ucl_league_stage
 from src.live import service as live_service
+from src.live.pipeline import Pipeline, Settings as PipelineSettings, Worker as PipelineWorker, Busy as PipelineBusy
 from src.fixtures.store import FixtureStore, CSV_FIELDS, SOURCE_CSV, SOURCE_PROVIDER
 from src.settings import MASTER, PHASE3_MASTER, ARTIFACTS, BACKTEST_ARTIFACTS, PHASE3_ARTIFACTS, PHASE4_ARTIFACTS, PHASE5_ARTIFACTS, PHASE6_ARTIFACTS
 
@@ -26,10 +28,33 @@ DATA_PATH = MASTER
 METRICS_PATH = ARTIFACTS / "model_metrics.json"
 WEB_DIR = PROJECT_ROOT / "web"
 
+def make_pipeline():
+    try:
+        return Pipeline(),None
+    except ValueError as exc:
+        # Invalid scheduling settings must not prevent historical features from loading.
+        return Pipeline(PipelineSettings()),str(exc)
+
+
+@asynccontextmanager
+async def lifespan(application):
+    pipeline,error=make_pipeline()
+    worker=PipelineWorker(pipeline)
+    application.state.pipeline=pipeline
+    application.state.pipeline_configuration_error=error
+    application.state.pipeline_worker=worker
+    worker.start()
+    try:
+        yield
+    finally:
+        worker.stop()
+
+
 app = FastAPI(
     title="Football Match Prediction API",
     description="Historical-data machine learning and statistical goal-estimation engine",
-    version="1.13.0"
+    version="1.14.0",
+    lifespan=lifespan
 )
 
 app.add_middleware(
@@ -352,7 +377,13 @@ def live_dashboard(competition: str = "Premier_League"):
 @app.post("/api/live/sync")
 def live_sync(req: LiveSyncRequest, request: Request):
     local_write(request)
-    return fixture_action(lambda: live_service.sync(req.competition))
+    pipeline=getattr(request.app.state,"pipeline",None) or make_pipeline()[0]
+    try:
+        return fixture_action(lambda: pipeline.run(req.competition))
+    except HTTPException as exc:
+        if isinstance(exc.__cause__,PipelineBusy):
+            raise HTTPException(status_code=409,detail=exc.detail) from exc
+        raise
 
 
 @app.post("/api/live/predict")
@@ -367,6 +398,25 @@ def live_export(competition: str = "Premier_League"):
     return Response(json.dumps(result["ledger"],ensure_ascii=False,allow_nan=False,indent=2),
                     media_type="application/json",headers={"Content-Disposition":
                     'attachment; filename="footbot_live_ledger.json"'})
+
+
+@app.get("/api/pipeline")
+def pipeline_status(request: Request):
+    pipeline=getattr(request.app.state,"pipeline",None)
+    error=getattr(request.app.state,"pipeline_configuration_error",None)
+    if pipeline is None:
+        pipeline,error=make_pipeline()
+    worker=getattr(request.app.state,"pipeline_worker",None)
+    report=fixture_action(pipeline.status)
+    report.update(configuration_error=error,worker_running=bool(worker and worker.running),
+                  worker_heartbeat=worker.last_heartbeat if worker else None,worker_error=worker.error if worker else None)
+    return report
+
+
+@app.get("/api/pipeline/export")
+def pipeline_export(request: Request):
+    return Response(json.dumps(pipeline_status(request),ensure_ascii=False,allow_nan=False,indent=2),
+                    media_type="application/json",headers={"Content-Disposition":'attachment; filename="footbot_pipeline_report.json"'})
 
 
 @app.post("/api/fixtures/import")

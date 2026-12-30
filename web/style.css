@@ -182,3 +182,18 @@ select,input{width:100%;min-width:0;background:var(--surface);border:1px solid v
 @media(min-width:801px){.sidebar .navigation{min-height:0;overflow-y:auto;scrollbar-width:thin}.sidebar .brand{margin-bottom:35px}.sidebar .nav-btn{padding-top:10px;padding-bottom:10px}.sidebar-bottom{flex-shrink:0}}
 @media(max-width:1100px){.live-overview,.live-coverage{grid-template-columns:repeat(2,minmax(0,1fr))}.live-split{grid-template-columns:1fr}}
 @media(max-width:600px){.live-controls{grid-template-columns:1fr}.live-controls .text-button{justify-self:start}.live-overview,.live-coverage{gap:7px}.live-metric,.live-season-card{padding:10px}.live-metric strong{font-size:13px}}
+
+/* Pipeline operations: quiet status colors and readable audit tables. */
+#tab-pipeline>.panel{margin-bottom:18px}
+.pipeline-hero .live-overview{margin-bottom:16px}
+.pipeline-actions{display:flex;gap:18px;flex-wrap:wrap;margin:12px 0}
+.pipeline-badge{display:inline-block;white-space:nowrap;font-size:11px;border:1px solid var(--line);border-radius:7px;padding:5px 8px;color:var(--muted)}
+.pipeline-good{color:var(--accent);border-color:#415a3b;background:#1c2b21}
+.pipeline-warn{color:var(--draw);border-color:#5b5237;background:#28251c}
+.pipeline-bad{color:#e9a8a6;border-color:#62403d;background:#2c2020}
+.pipeline-table{min-width:680px}.pipeline-table td{vertical-align:top;line-height:1.45}
+.pipeline-league-button{text-align:left;font-weight:600;padding:0}
+#pipeline-eval-detail{margin:18px 0}#pipeline-eval-detail[hidden]{display:none}
+#pipeline-group{max-width:410px;min-width:160px}
+#tab-pipeline .live-command{font-size:11px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:750px){#tab-pipeline .section-heading{flex-wrap:wrap;align-items:flex-start}#pipeline-group{max-width:100%;min-width:0}#tab-pipeline .period-control{width:100%}}

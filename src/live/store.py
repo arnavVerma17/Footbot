@@ -113,6 +113,10 @@ class LiveStore:
             kickoff=timestamp(fixture["kickoff_utc"])
             if not now<kickoff<=now+timedelta(days=7):
                 raise ValueError("Forecast cannot be committed outside the pre-kickoff window")
+            if forecast.get("capture_policy")=="scheduled":
+                horizon=forecast.get("capture_horizon_hours")
+                if type(horizon) is not int or not 1<=horizon<=48 or not timedelta(minutes=15)<=kickoff-now<=timedelta(hours=horizon):
+                    raise ValueError("Scheduled forecast outside the configured capture window")
             probs=forecast["probabilities"]
             if any(not math.isfinite(probs[k]) or not 0<=probs[k]<=1 for k in PROB_KEYS) or abs(sum(probs.values())-1)>1e-6:
                 raise ValueError("Invalid probability vector")

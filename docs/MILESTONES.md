@@ -2,7 +2,15 @@
 
 A Python machine-learning project for pre-match probabilities across the Premier League, La Liga, Serie A, Bundesliga, and Ligue 1. The local historical dataset contains **18,011 matches from August 2015 to May 2025**. This project is an analytics experiment, not a live score or betting system.
 
-## Current milestone: Phase 13 - Live Center and score-only prospective forecasts (v1.13.0)
+## Current milestone: Phase 14 - Backend pipeline monitor (v1.14.0)
+
+Phase 14 replaces the browser-tab-only sync timer with an opt-in FastAPI lifespan worker. Configuration and run history are available through the **Pipeline monitor** workspace. SQLite leases coordinate manual, CLI and scheduled Live Center attempts across server processes; incomplete coverage is reported separately from transport success. The worker processes at most one due competition at a time, applies provider pacing, persists retry times and uses HTTP 429 provider-wide backoff. Expired running attempts are treated as interrupted, not successful.
+
+Optional automatic recording is off by default. When enabled, a scheduled sync must succeed and coverage must pass before a forecast can be recorded. Only confirmed fixtures within the configured pre-kickoff capture window are eligible; the existing immutable live ledger prevents duplicates and excludes invalid settlements. The monitor reports real prospective metrics separately for each competition, exact artifact/replay fingerprints and recording policy; it does not combine different model versions or historical holdouts. No automatic retraining is performed.
+
+Current limitations: the worker runs only while the local server is running, no provider token or live season coverage has been verified, and an empty live ledger is not evidence of predictive quality. See [the main README](../README.md#phase-14-optional-automatic-backend-pipeline) for configuration and API usage.
+
+## Phase 13 - Live Center and score-only prospective forecasts (v1.13.0)
 
 The **Live center** imports complete competition-season schedules directly from football-data.org into a separate SQLite cache. Select a league or Champions League and synchronize the required seasons since the historical archive ended. The app verifies season identity, full domestic home/away schedule or the UCL 36-club league-phase structure, unique fixture IDs, and response counts. UCL qualifying rounds are excluded, and score settlement uses the documented 90-minute [regularTime](https://docs.football-data.org/general/v4/overtime.html) field for extra-time or penalty matches, not the final shootout result. Provider source: [competition matches API](https://docs.football-data.org/general/v4/competition.html#_matches).
 
@@ -328,4 +336,4 @@ The generated artifacts are local files and are excluded by `.gitignore`; regene
 
 ## Next milestone
 
-Configure the live provider, verify access to every required season and resolve any explicitly unmapped club names. Once full coverage is confirmed, accumulate prospective pre-kickoff forecasts and evaluate their settled outcomes before claiming live performance. Phase 14 should prioritize reliable scheduled synchronization, feed-health monitoring and prospective evaluation rather than chasing headline accuracy.
+Configure the live provider, verify access to every required season and resolve any explicitly unmapped club names. Once full coverage is confirmed, accumulate prospective pre-kickoff forecasts and evaluate their settled outcomes before claiming live performance. Phase 15 should prioritize connecting a real provider, addressing explicit mapping gaps and collecting prospective evidence before further model changes.

@@ -1,5 +1,5 @@
 "use strict";
-const liveState={data:null,busy:false,seq:0,timer:null};
+const liveState={data:null,busy:false,seq:0};
 const liveUtc=v=>v?new Date(v).toISOString().slice(0,16).replace("T"," "):"—";
 const liveSeason=y=>y+"/"+String(y+1).slice(-2);
 function liveControls(){
@@ -7,8 +7,6 @@ function liveControls(){
     $("live-competition").disabled=liveState.busy;
     $("live-refresh").disabled=liveState.busy;
     $("live-sync").disabled=liveState.busy||!d?.provider_configured;
-    $("live-auto").disabled=!d?.provider_configured;
-    if(!d?.provider_configured)$("live-auto").checked=false;
     document.querySelectorAll(".live-predict-button").forEach(b=>b.disabled=liveState.busy);
 }
 async function loadLive(keepStatus=false){
@@ -65,7 +63,7 @@ function renderLive(d){
     for(const t of d.rankings)row(ratings,[t.club,num(t.elo,1),dateLabel(t.last_played)]);
     set("live-model-caption",d.model+" · separate score-only, pre-kickoff ledger.");
     const m=d.ledger.summary,metrics=$("live-metrics");metrics.replaceChildren();
-    for(const [label,value] of [["Recorded",m.recorded],["Settled",m.settled],["Pending",m.pending],["Excluded",m.excluded],["Accuracy",pct(m.accuracy)],["Log loss",num(m.log_loss,4)],["Brier score",num(m.brier_score,4)]])card(metrics,label,String(value));
+    for(const [label,value] of [["Recorded",m.recorded],["Settled",m.settled],["Pending",m.pending],["Excluded",m.excluded]])card(metrics,label,String(value));
     set("live-benchmark","Historical holdout: "+pct(d.benchmark.test.accuracy)+" accuracy · "+num(d.benchmark.test.log_loss,4)+" log loss · "+d.benchmark.test.matches.toLocaleString()+" matches. Not live performance.");
     $("live-export").href=query("live/ledger/export",{competition:d.competition});
     const ledger=$("live-ledger");ledger.replaceChildren();
@@ -80,25 +78,15 @@ async function liveWrite(path,body){
     if(liveState.busy)return;liveState.busy=true;liveControls();
     set("live-status",path.endsWith("sync")?"Requesting full season schedules. Existing cache stays intact if a request fails.":"Recording pre-kickoff probabilities...");
     try{
-        const r=await api(query(path),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-        set("live-status",path.endsWith("sync")?r.fixtures+" fixtures synchronized across "+r.seasons.length+" seasons. Inspect coverage checks below.":"Forecast recorded at "+liveUtc(r.created_at)+" UTC. The original record cannot be overwritten.");
+        const r=await api(query(path),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),timeoutMs:path.endsWith("sync")?110000:45000});
+        set("live-status",path.endsWith("sync")?r.fixtures+" fixtures synchronized across "+r.seasons.length+" seasons. "+(r.pipeline_run?.status==="degraded"?"Coverage needs attention.":"Inspect coverage checks below."):"Forecast recorded at "+liveUtc(r.created_at)+" UTC. The original record cannot be overwritten.");
         await loadLive(true);
     }catch(e){set("live-status",e.message);}
     finally{liveState.busy=false;liveControls();}
-}
-function setLiveAuto(){
-    if(liveState.timer){clearInterval(liveState.timer);liveState.timer=null;}
-    if($("live-auto").checked){
-        liveState.timer=setInterval(()=>{
-            if(state.activeTab==="tab-live"&&!document.hidden&&!liveState.busy&&liveState.data?.provider_configured)
-                liveWrite("live/sync",{competition:$("live-competition").value});
-        },30*60*1000);
-    }
 }
 document.addEventListener("DOMContentLoaded",()=>{
     $("live-competition").addEventListener("change",()=>{liveState.data=null;liveControls();loadLive();});
     $("live-refresh").addEventListener("click",()=>loadLive());
     $("live-sync").addEventListener("click",()=>liveWrite("live/sync",{competition:$("live-competition").value}));
-    $("live-auto").addEventListener("change",setLiveAuto);
     liveControls();
 });

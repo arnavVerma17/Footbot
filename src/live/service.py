@@ -22,6 +22,14 @@ QUALIFIERS={"PRELIMINARY_ROUND","QUALIFICATION","QUALIFICATION_ROUND_1","QUALIFI
 MAX_SYNC_AGE=timedelta(hours=48)
 
 
+class ProviderError(ValueError):
+    """Only sanitized provider status and a bounded retry hint are exposed."""
+    def __init__(self, message, status=None, retry_after=None):
+        super().__init__(message)
+        self.status=status
+        self.retry_after=retry_after
+
+
 def configured():
     return bool(os.environ.get("FOOTBALL_DATA_TOKEN","").strip())
 
@@ -72,12 +80,17 @@ def normalize(payload,competition,year,catalog,now):
     if not isinstance(payload,dict) or not isinstance(payload.get("matches"),list):
         raise ValueError("Invalid provider season response")
     matches=payload["matches"]
-    if (str(payload.get("filters",{}).get("season"))!=str(year)
-        or payload.get("competition",{}).get("code")!=CODES[competition]
-        or payload.get("resultSet",{}).get("count")!=len(matches)):
+    if any(not isinstance(payload.get(k),dict) for k in ("filters","competition","resultSet")) or any(not isinstance(m,dict) for m in matches):
+        raise ValueError("Provider season response schema is incomplete")
+    if (str(payload["filters"].get("season"))!=str(year)
+        or payload["competition"].get("code")!=CODES[competition]
+        or payload["resultSet"].get("count")!=len(matches)):
         raise ValueError("Provider season, competition or result count did not match the request")
     fixtures=[]; excluded=0; seen=set()
-    league_dates=[timestamp(m["utcDate"]) for m in matches if m.get("stage") in LEAGUE_STAGES]
+    try:
+        league_dates=[timestamp(m["utcDate"]) for m in matches if m.get("stage") in LEAGUE_STAGES]
+    except (KeyError,TypeError,AttributeError) as exc:
+        raise ValueError("Provider match schema is incomplete") from exc
     league_start=min(league_dates) if league_dates else None
     for m in matches:
         try:
@@ -146,10 +159,15 @@ def sync(competition,store=None,*,now=None,fetch=None):
               params={"season":year},headers={"X-Auth-Token":token,"Accept":"application/json"},
               timeout=(5,10),allow_redirects=False)
             if response.status_code!=200:
-                raise ValueError(f"Provider HTTP {response.status_code}; check season access and rate limits. Existing cache preserved.")
+                retry=None
+                if response.status_code==429:
+                    value=response.headers.get("Retry-After","")
+                    if value.isdigit() and len(value)<=6:
+                        retry=min(int(value),86400)
+                raise ProviderError(f"Provider HTTP {response.status_code}; check season access and rate limits. Existing cache preserved.",response.status_code,retry)
             return response.json()
         except requests.RequestException:
-            raise ValueError("Provider unavailable; existing cache preserved") from None
+            raise ProviderError("Provider unavailable; existing cache preserved") from None
     snapshots=[normalize((fetch or request)(year),competition,year,catalog,now) for year in years]
     return store.import_snapshots(competition,snapshots,now)
 
@@ -278,7 +296,7 @@ def dashboard(competition,store=None,*,now=None):
             "rankings":sorted(rankings,key=lambda x:(-x["elo"],x["club"])),"ledger":ledger}
 
 
-def predict(competition,fixture_id,store=None,*,now=None):
+def predict(competition,fixture_id,store=None,*,now=None,capture="manual",horizon_hours=None):
     store=store or LiveStore();provided_now=now;now=timestamp(now or utcnow())
     rows,model,report,fingerprints,snapshots,years,current,completed,issues,unmapped,state,latest=_prepare(competition,store,now)
     active=next((s for s in snapshots if s["season"]==current),None)
@@ -297,7 +315,11 @@ def predict(competition,fixture_id,store=None,*,now=None):
         p=(p+reverse[::-1])*.5
     forecast={"model":report["recommended_label"],"probabilities":dict(zip(NAMES,map(float,p))),
               "data_as_of":latest,"fingerprints":{**fingerprints,"replay_code_sha256":sha(__file__)},
-              "neutral":fixture["neutral"],"note":"Score-only model; complete prior-day provider history. No future results or same-day scores used."}
+              "neutral":fixture["neutral"],"capture_policy":capture,"capture_horizon_hours":horizon_hours,
+              "note":"Score-only model; complete prior-day provider history. No future results or same-day scores used."}
+    # If inference spans midnight UTC, the frozen prior-day state is no longer current.
+    if provided_now is None and utcnow().date()!=now.date():
+        raise ValueError("UTC day changed during prediction; refresh and retry")
     if _archive(competition)[3]!=fingerprints:
         raise ValueError("Model resources changed during prediction; retry")
     return store.record(competition,fixture,forecast,[s["snapshot_id"] for s in snapshots],now=provided_now)

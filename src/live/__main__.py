@@ -1,16 +1,24 @@
-"""Manual synchronization command for an external scheduler."""
+"""Manual tracked synchronization and inspection of the backend pipeline."""
 import argparse
 import json
-from src.live.service import sync, CODES
+from src.live.service import CODES
+from src.live.pipeline import Pipeline
 
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action",choices=["sync"])
-    parser.add_argument("--competition",required=True,choices=list(CODES))
+    parser.add_argument("action",choices=["sync","status"])
+    parser.add_argument("--competition",choices=list(CODES))
     args=parser.parse_args()
     try:
-        print(json.dumps(sync(args.competition),indent=2))
+        pipeline=Pipeline()
+        if args.action=="sync":
+            if not args.competition:
+                parser.error("sync requires --competition")
+            result=pipeline.run(args.competition,"cli")
+        else:
+            result=pipeline.status()
+        print(json.dumps(result,indent=2,ensure_ascii=True,allow_nan=False))
     except (ValueError,OSError,RuntimeError) as exc:
         parser.exit(1,f"Live sync failed: {exc}\n")
 

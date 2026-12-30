@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark">
-<title>Footbot — Football Analytics</title><link rel="stylesheet" href="/static/style.css?v=13">
+<title>Footbot — Football Analytics</title><link rel="stylesheet" href="/static/style.css?v=14">
 </head>
 <body>
 <div class="app-shell">
@@ -12,6 +12,7 @@
 <button class="nav-btn active" data-tab="tab-predictor" aria-current="page" aria-label="Match lab"><span class="nav-icon" aria-hidden="true">&#9671;</span><span>Match lab</span></button>
 <button class="nav-btn" data-tab="tab-tactical" aria-label="Tactical analysis"><span class="nav-icon" aria-hidden="true">&#9670;</span><span>Tactical analysis</span></button>
 <button class="nav-btn" data-tab="tab-live" aria-label="Live center"><span class="nav-icon" aria-hidden="true">&#9673;</span><span>Live center</span></button>
+<button class="nav-btn" data-tab="tab-pipeline" aria-label="Pipeline monitor"><span class="nav-icon" aria-hidden="true">&#8645;</span><span>Pipeline monitor</span></button>
 <button class="nav-btn" data-tab="tab-fixtures" aria-label="Fixtures and ledger"><span class="nav-icon" aria-hidden="true">&#9636;</span><span>Fixtures &amp; ledger</span></button>
 <button class="nav-btn ucl-nav" data-tab="tab-ucl" aria-label="Champions League"><span class="nav-icon" aria-hidden="true">&#9734;</span><span>Champions League</span></button>
 <button class="nav-btn ucl-nav" data-tab="tab-tournament" aria-label="Tournament lab"><span class="nav-icon" aria-hidden="true">&#9741;</span><span>Tournament lab</span></button>
@@ -21,7 +22,7 @@
 <button class="nav-btn" data-tab="tab-models" aria-label="Model lab"><span class="nav-icon" aria-hidden="true">&#9638;</span><span>Model lab</span></button>
 <button class="nav-btn" data-tab="tab-monitor" aria-label="Monitoring"><span class="nav-icon" aria-hidden="true">&#8767;</span><span>Monitoring</span></button>
 </nav>
-<div class="sidebar-bottom"><div class="dataset-indicator"><span class="status-dot" id="status-dot"></span><span id="connection-status">Connecting</span></div><span class="sidebar-date" id="sidebar-date">Historical dataset</span><span class="sidebar-version">Engine v1.13</span></div>
+<div class="sidebar-bottom"><div class="dataset-indicator"><span class="status-dot" id="status-dot"></span><span id="connection-status">Connecting</span></div><span class="sidebar-date" id="sidebar-date">Historical dataset</span><span class="sidebar-version">Engine v1.14</span></div>
 </aside>
 <main class="main-content">
 <header class="workspace-header"><div><h1 id="page-title">Match lab</h1><p id="page-subtitle">Run a fixture through the prediction engine.</p></div><div class="header-control"><label for="league-select">Competition</label><select id="league-select"><option value="Premier_League">Premier League</option><option value="La_Liga">La Liga</option><option value="Serie_A">Serie A</option><option value="Bundesliga">Bundesliga</option><option value="Ligue_1">Ligue 1</option></select></div></header>
@@ -66,7 +67,7 @@
   <article class="panel live-hero">
     <div class="section-heading"><div><h2>Competition feed</h2><p class="section-caption">Synchronize season schedules and completed results independently of the historical archive.</p></div><span class="live-status" id="live-ready">Checking feed</span></div>
     <div class="live-controls"><label>Competition<select id="live-competition"><option value="Premier_League">Premier League</option><option value="La_Liga">La Liga</option><option value="Bundesliga">Bundesliga</option><option value="Serie_A">Serie A</option><option value="Ligue_1">Ligue 1</option><option value="Champions_League">Champions League</option></select></label><button class="primary-button" id="live-sync" type="button" disabled>Sync required seasons <span aria-hidden="true">&#8635;</span></button><button class="text-button" id="live-refresh" type="button">Refresh view</button></div>
-    <div class="live-settings"><label><input type="checkbox" id="live-auto" disabled> Refresh feed every 30 minutes while this workspace is open</label><span id="live-token"></span></div>
+    <div class="live-settings"><button type="button" class="text-button" data-open-tab="tab-pipeline">Backend scheduling &amp; health &#8599;</button><span id="live-token"></span></div>
     <p id="live-status" class="inline-note" role="status" aria-live="polite">Loading coverage...</p>
     <div id="live-overview" class="live-overview"></div>
   </article>
@@ -74,12 +75,33 @@
     <div id="live-coverage" class="live-coverage"></div><ul id="live-issues" class="live-issues"></ul><p id="live-mapping" class="section-caption"></p>
     <details class="tournament-method"><summary>How to connect the provider</summary><p class="section-caption">Create your own <a href="https://www.football-data.org/client/register" target="_blank" rel="noopener noreferrer">Football-data.org account</a> and confirm access to all required seasons. Add the token to the server environment, then restart Footbot. Do not paste the token in this page.</p><p class="section-caption live-command">$env:FOOTBALL_DATA_TOKEN = "YOUR_TOKEN"<br>.\.venv\Scripts\python.exe app.py</p><p class="section-caption">Older season access may require a subscription. Cache and forecasts stay blocked if the provider refuses coverage; no synthetic results are created.</p></details>
   </article>
-  <article class="panel"><div class="section-heading"><div><h2>Upcoming fixtures</h2><p class="section-caption">Confirmed kickoff, next seven days, only when coverage is ready. Times in UTC.</p></div></div><div class="table-scroll live-table-scroll"><table class="data-table"><thead><tr><th>Kickoff</th><th>Match</th><th>Stage</th><th>Status</th><th>Forecast</th></tr></thead><tbody id="live-upcoming"><tr><td colspan="5">Loading...</td></tr></tbody></table></div></article>
+  <article class="panel"><div class="section-heading"><div><h2>Upcoming fixtures</h2><p class="section-caption">Provider fixtures; confirmed kickoffs within seven days become eligible when coverage is ready. Times in UTC.</p></div></div><div class="table-scroll live-table-scroll"><table class="data-table"><thead><tr><th>Kickoff</th><th>Match</th><th>Stage</th><th>Status</th><th>Forecast</th></tr></thead><tbody id="live-upcoming"><tr><td colspan="5">Loading...</td></tr></tbody></table></div></article>
   <div class="live-split">
     <article class="panel"><div class="section-heading"><div><h2>Recent results</h2><p class="section-caption">Regulation-time scores only.</p></div></div><div class="table-scroll live-table-scroll"><table class="data-table"><thead><tr><th>Date UTC</th><th>Match</th><th>Score</th></tr></thead><tbody id="live-results"></tbody></table></div></article>
     <article class="panel"><div class="section-heading"><div><h2>Club strength</h2><p class="section-caption" id="live-rating-caption">Historical snapshot until feed coverage is verified.</p></div></div><div class="table-scroll live-table-scroll"><table class="data-table"><thead><tr><th>Club</th><th>Elo</th><th>Last played</th></tr></thead><tbody id="live-ratings"></tbody></table></div></article>
   </div>
-  <article class="panel"><div class="section-heading"><div><h2>Prospective prediction performance</h2><p id="live-model-caption" class="section-caption">Separate score-only model and immutable pre-kickoff forecasts.</p></div><a id="live-export" class="text-button" href="/api/live/ledger/export" download>Export ledger</a></div><div id="live-metrics" class="summary-grid"></div><p class="section-caption" id="live-benchmark"></p><div class="table-scroll live-table-scroll"><table class="data-table"><thead><tr><th>Recorded UTC</th><th>Fixture</th><th>Home / Draw / Away</th><th>Result</th></tr></thead><tbody id="live-ledger"></tbody></table></div><p class="section-caption">Only actual settled forecasts contribute to metrics. Historical benchmark scores are separate.</p></article>
+  <article class="panel"><div class="section-heading"><div><h2>Prospective prediction performance</h2><p id="live-model-caption" class="section-caption">Separate score-only model and immutable pre-kickoff forecasts.</p></div><a id="live-export" class="text-button" href="/api/live/ledger/export" download>Export ledger</a></div><div id="live-metrics" class="summary-grid"></div><p class="section-caption" id="live-benchmark"></p><div class="table-scroll live-table-scroll"><table class="data-table"><thead><tr><th>Recorded UTC</th><th>Fixture</th><th>Home / Draw / Away</th><th>Result</th></tr></thead><tbody id="live-ledger"></tbody></table></div><p class="section-caption">See Pipeline monitor for version-specific scores from actual settled forecasts. Historical benchmark scores are separate.</p></article>
+</section>
+<section id="tab-pipeline" class="tab-content" aria-label="Pipeline monitor">
+  <article class="panel live-hero pipeline-hero">
+    <div class="section-heading"><div><h2>Automation status</h2><p class="section-caption">Server-owned synchronization and real pre-kickoff forecast tracking.</p></div><span id="pipeline-status-badge" class="live-status">Checking</span></div>
+    <div id="pipeline-summary" class="live-overview"></div>
+    <p id="pipeline-message" class="inline-note" role="status" aria-live="polite">Loading pipeline status...</p>
+    <div class="pipeline-actions"><button id="pipeline-refresh" class="text-button" type="button">Refresh status &#8635;</button><a class="text-button" href="/api/pipeline/export" download>Export report &#8595;</a></div>
+    <details class="tournament-method"><summary>Enable the backend worker</summary><p class="section-caption">Set your own provider token and enable scheduling in the server terminal before launching. The worker runs while Footbot's server is running, even with the browser closed.</p><pre class="live-command">$env:FOOTBALL_DATA_TOKEN = "YOUR_TOKEN"
+$env:FOOTBOT_PIPELINE_ENABLED = "true"
+$env:FOOTBOT_PIPELINE_INTERVAL_MINUTES = "60"
+# Optional: enable automatic forecast recording
+$env:FOOTBOT_PIPELINE_AUTO_FORECAST = "true"
+.\.venv\Scripts\python.exe app.py</pre><p class="section-caption">Provider access is required for every missing season. Auto-recording is separately opt-in, uses an eligible 15-minute to 24-hour pre-kickoff window by default and never modifies an existing forecast.</p></details>
+  </article>
+  <article class="panel"><div class="section-heading"><div><h2>Competition health</h2><p class="section-caption">Last verified coverage, snapshot age and the next scheduled attempt. Times in UTC.</p></div></div><div class="table-scroll"><table class="data-table pipeline-table"><thead><tr><th>Competition</th><th>Feed health</th><th>Last completed sync</th><th>Oldest snapshot</th><th>Next attempt</th><th>Recorded / settled</th></tr></thead><tbody id="pipeline-leagues"></tbody></table></div></article>
+  <article class="panel"><div class="section-heading"><div><h2>Run history</h2><p class="section-caption">Manual, scheduled and CLI attempts. Incomplete coverage or failed synchronization is never labeled ready.</p></div></div><div class="table-scroll live-table-scroll"><table class="data-table pipeline-table"><thead><tr><th>Started UTC</th><th>Competition</th><th>Trigger</th><th>Status</th><th>Forecasts</th><th>Result</th></tr></thead><tbody id="pipeline-runs"></tbody></table></div></article>
+  <article class="panel"><div class="section-heading"><div><h2>Prospective model evaluation</h2><p class="section-caption">Real settled forecasts only, grouped by model fingerprint and recording policy.</p></div><label class="period-control">Forecast group<select id="pipeline-group" disabled><option>No forecasts</option></select></label></div>
+    <p id="pipeline-eval-note" class="inline-note">No settled prediction sample yet.</p><div id="pipeline-eval-metrics" class="summary-grid"></div><p class="section-caption" id="pipeline-reference"></p>
+    <div id="pipeline-eval-detail" class="live-split" hidden><div><h3 class="subheading">Outcome recall</h3><div class="table-scroll"><table class="data-table"><thead><tr><th>Outcome</th><th>Actual</th><th>Predicted</th><th>Recall</th></tr></thead><tbody id="pipeline-class-metrics"></tbody></table></div></div><div><h3 class="subheading">Top-label calibration</h3><div class="table-scroll"><table class="data-table"><thead><tr><th>Confidence</th><th>Count</th><th>Mean</th><th>Observed</th></tr></thead><tbody id="pipeline-calibration"></tbody></table></div></div></div>
+    <p class="section-caption" id="pipeline-eval-policy">No historical benchmark results are counted as live performance.</p>
+  </article>
 </section>
 <section id="tab-fixtures" class="tab-content" aria-label="Fixtures and ledger">
 <article class="panel fixture-source-panel">
@@ -221,4 +243,4 @@
 <article class="panel"><div class="section-heading"><div><h2>Monthly performance</h2><p class="section-caption">All leagues · selected period · lower log loss is better</p></div></div><div class="monitor-chart-scroll"><div id="monitor-timeline" class="monitor-chart" aria-label="Monthly log loss chart"></div></div><p id="monitor-timeline-note" class="forecast-note"></p></article>
 <article class="panel"><div class="section-heading"><h2>League review</h2></div><div class="table-scroll"><table class="data-table"><thead><tr><th>League</th><th>Matches</th><th>Accuracy</th><th>Log loss</th><th>Signals</th><th>Review</th></tr></thead><tbody id="monitor-leagues"></tbody></table></div><h3 class="subheading">Season review (all leagues)</h3><div class="table-scroll"><table class="data-table"><thead><tr><th>Season</th><th>Matches</th><th>Accuracy</th><th>Log loss</th><th>Signals</th><th>Review</th></tr></thead><tbody id="monitor-seasons"></tbody></table></div></article></div></section>
 <footer class="main-footer"><span>Footbot · Historical football analytics</span><span>Prediction research, not a live service.</span></footer>
-</main></div><script src="/static/app.js?v=13"></script><script src="/static/phase5.js?v=13"></script><script src="/static/phase6.js?v=13"></script><script src="/static/phase7.js?v=13"></script><script src="/static/ucl.js?v=13"></script><script src="/static/tournament.js?v=13"></script><script src="/static/league-stage.js?v=13"></script><script src="/static/tactical.js?v=13"></script><script src="/static/live.js?v=13"></script></body></html>
+</main></div><script src="/static/app.js?v=14"></script><script src="/static/phase5.js?v=14"></script><script src="/static/phase6.js?v=14"></script><script src="/static/phase7.js?v=14"></script><script src="/static/ucl.js?v=14"></script><script src="/static/tournament.js?v=14"></script><script src="/static/league-stage.js?v=14"></script><script src="/static/tactical.js?v=14"></script><script src="/static/live.js?v=14"></script><script src="/static/pipeline.js?v=14"></script></body></html>

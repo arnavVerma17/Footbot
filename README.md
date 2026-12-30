@@ -4,7 +4,7 @@
 
 Footbot estimates pre-match home-win, draw, and away-win probabilities using chronological match histories. It combines model benchmarking, interactive analytics, tournament simulation, and a prospective prediction ledger in a local FastAPI web application.
 
-**Current version:** 1.13.0 (Phase 13) · **Python:** 3.12 · **Status:** Research project; live data requires a provider token.
+**Current version:** 1.14.0 (Phase 14) · **Python:** 3.12 · **Status:** Research project; live data requires a provider token.
 
 ## What it can do
 
@@ -13,6 +13,7 @@ Footbot estimates pre-match home-win, draw, and away-win probabilities using chr
 - **Champions League:** A dedicated model, historical standings, 11 season archives, club ratings, and knockout/league-stage Monte Carlo simulations.
 - **Model Lab & monitoring:** Time-based backtests, log loss, Brier score, calibration, class recall, per-league metrics, and distribution-drift analysis.
 - **Live Center:** Validated season sync, ratings replay, upcoming fixtures, and immutable pre-kickoff forecasts which are settled against subsequent regulation-time results.
+- **Pipeline Monitor:** Opt-in backend scheduling, persistent run history, feed-health diagnostics, provider backoff, and prospective evaluation grouped by exact model version and recording policy.
 
 ## Results
 
@@ -70,7 +71,35 @@ $env:FOOTBALL_DATA_TOKEN = "YOUR_TOKEN"
 .\.venv\Scripts\python.exe app.py
 ```
 
-Never commit the token. In Live Center, choose a competition and sync required seasons. Forecasts stay locked when history, mapping, or freshness checks fail. Auto-sync runs only while the workspace is open in an active browser tab. No provider token or live data is bundled.
+Never commit the token. In Live Center, choose a competition and sync required seasons. Forecasts stay locked when history, mapping, or freshness checks fail. No provider token or live data is bundled.
+
+### Phase 14: optional automatic backend pipeline
+
+Enable the worker in the same PowerShell session as the API server:
+
+```powershell
+$env:FOOTBOT_PIPELINE_ENABLED = "true"
+$env:FOOTBOT_PIPELINE_INTERVAL_MINUTES = "60"
+# Optional: restrict the worker to specific competitions (default: all six).
+# $env:FOOTBOT_PIPELINE_COMPETITIONS = "Premier_League,La_Liga,Champions_League"
+# Optional: explicitly enable recording of real eligible forecasts.
+# $env:FOOTBOT_PIPELINE_AUTO_FORECAST = "true"
+# $env:FOOTBOT_PIPELINE_FORECAST_HOURS = "24"
+.\.venv\Scripts\python.exe app.py
+```
+
+The backend schedules each configured competition every 30–1,440 minutes (default 60), independent of the browser, **only while Footbot's server is running**. It serializes tracked synchronization runs through a SQLite lease, paces scheduled attempts at least 60 seconds apart, persists the next due time, and records success, degraded, failed, or interrupted runs. Failures retry with bounded exponential backoff; HTTP 429 also pauses other tracked competitions, respecting a supported numeric Retry-After hint. An abandoned lease can be recovered after 15 minutes. Manual Live Center/CLI sync participates in the same tracking and rate-limit backoff. This is not an OS service or external task scheduler.
+
+Automatic recording is off by default and only runs after a successful scheduled sync and passing coverage checks. It uses confirmed eligible fixtures **15 minutes to 24 hours before kickoff** by default (upper bound configurable 1–48 hours), caps capture at 20 per run, and retains the existing write-once ledger. Manual synchronization does not auto-record. The worker never retrains or changes model probabilities.
+
+The Pipeline Monitor reports per-competition feed age, last sync, worker heartbeat, next attempt, and recent run results. Prospective scores use only settled, immutable records, grouped by competition, complete model/data/code fingerprints and capture policy. Accuracy, log loss, multiclass Brier score, top-label calibration error and outcome recall are shown beside fixed same-sample references. Results with fewer than 100 settled matches are labeled limited samples; this threshold is not a significance test. No results are invented when the ledger is empty. Manual generation and diagnostic export remain available:
+
+```powershell
+.\.venv\Scripts\python.exe -m src.live sync --competition Premier_League
+.\.venv\Scripts\python.exe -m src.live status
+```
+
+API: `GET /api/pipeline`, `GET /api/pipeline/export`, `POST /api/live/sync`. `FOOTBOT_PIPELINE_ENABLED=false` disables the server worker. The `.env.example` documents configuration but is not loaded automatically.
 
 ## Architecture
 
@@ -93,7 +122,7 @@ Provider -> Validated SQLite snapshots -> Rating replay
 | `src/fixtures/`, `src/live/` | Provider ingestion, snapshot and prediction ledgers |
 | `app.py`, `web/` | FastAPI and browser dashboard |
 | `tests/` | Regression, model, validation and API tests |
-| [docs/MILESTONES.md](docs/MILESTONES.md) | Detailed Phase 1–13 research and reproducibility notes |
+| [docs/MILESTONES.md](docs/MILESTONES.md) | Detailed Phase 1–14 research and reproducibility notes |
 
 ## Data and limitations
 
@@ -105,4 +134,4 @@ Provider -> Validated SQLite snapshots -> Rating replay
 
 ## Roadmap
 
-Phase 14: reliable scheduled synchronization, feed health, and evaluation of real prospective forecasts. Publication of source code does not imply that a live hosted service is available.
+Phase 15: connect a provider with the necessary coverage, resolve real club-identity mapping gaps, and collect sufficient independently settled prospective forecasts for a credible evaluation before changing the models. Publication of source code does not imply that a live hosted service is available.
