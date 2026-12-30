@@ -298,7 +298,8 @@ class Pipeline:
                     checked=success[c]["details"].get("coverage_ready") if success[c] else None
                     row["coverage_ready_at_last_sync"]=checked
                     # An earlier run's coverage decision cannot certify a later independent snapshot.
-                    matches_run=bool(success[c] and success[c]["details"].get("sync",{}).get("observed_at")==row["latest_snapshot"])
+                    matches_run=bool(success[c] and not any(s.get("identity_revision") for s in snapshots) and
+                        success[c]["details"].get("sync",{}).get("observed_at")==row["latest_snapshot"])
                     row["feed_status"]="stale" if min(ages)<0 or max(ages)>48 else "ready_at_last_check" if checked and matches_run else "coverage_blocked" if checked is False and matches_run else "unverified"
                 if latest[c] and latest[c]["status"]=="failed":
                     row["feed_status"]="sync_failed" if row["feed_status"]!="stale" else "stale"

@@ -53,6 +53,62 @@ def test_reviewed_provider_identities_are_exact_and_season_scoped():
     assert resolve(2026,1,"Arsenal")=="Arsenal"
 
 
+@pytest.mark.parametrize(("competition","ident","rule"),[
+    (competition,ident,rule) for competition,rules in live.REVIEWED_IDENTITIES.items() for ident,rule in rules.items()
+])
+def test_all_reviewed_rules_use_the_frozen_competition_catalog(competition,ident,rule):
+    name,canonical,first,historical=rule
+    rows,*_=live._archive(competition)
+    known={m[k] for m in rows for k in ("home","away")}
+    catalog={competition:known}
+    assert (canonical in known)==historical
+    assert live._resolve_identity(competition,first,ident,[name,""],catalog)==canonical
+    assert live._resolve_identity(competition,first-1,ident,[name,""],catalog) is None
+    assert live._resolve_identity(competition,first,ident+100000,[name,""],catalog) is None
+    assert live._resolve_identity(competition,first,ident,["Wrong club",""],catalog) is None
+
+
+def test_cached_review_is_append_only_and_never_refreshes_observation_age(tmp_path):
+    store=LiveStore(tmp_path/"review.sqlite")
+    comp="La_Liga"
+    observed=datetime(2025,9,10,12,tzinfo=timezone.utc)
+    fixture={"id":"42","season":2025,"stage":"REGULAR_SEASON","kickoff_utc":iso(observed-timedelta(days=1)),
+            "status":"FINISHED","home_id":559,"away_id":1048,"home":"Sevilla FC","away":"Real Oviedo",
+            "home_canonical":None,"away_canonical":None,"home_goals":2,"away_goals":1,"neutral":False}
+    store.import_snapshots(comp,[{"competition":comp,"season":2025,"provider_count":1,
+                                "qualifiers_excluded":0,"fixtures":[fixture]}],observed)
+    original=store.snapshots(comp)[0]
+    reviewed_at=observed+timedelta(days=3)
+    preview=live.review_cached_identities(comp,store,now=reviewed_at)
+    assert preview["canonical_fields_filled"]==2 and not preview["applied"]
+    assert store.snapshots(comp)==[original]
+    applied=live.review_cached_identities(comp,store,apply=True,now=reviewed_at)
+    assert applied["canonical_fields_filled"]==2 and applied["distinct_identities"]==2
+    current=store.snapshots(comp)[0]
+    assert current["observed_at"]==original["observed_at"] and current["sha256"]!=original["sha256"]
+    assert current["identity_revision"]["parent_sha256"]==original["sha256"]
+    assert current["identity_revision"]["reviewed_at"]==iso(reviewed_at)
+    assert current["fixtures"]==[{**fixture,"home_canonical":"Sevilla","away_canonical":"Real Oviedo"}]
+    assert not store.ledger(comp)["entries"]
+    with store.connection() as db:
+        assert db.execute("SELECT count(*) FROM season_snapshots").fetchone()[0]==2
+        assert db.execute("SELECT sha256 FROM season_snapshots WHERE id=?",(original["snapshot_id"],)).fetchone()[0]==original["sha256"]
+    assert live.review_cached_identities(comp,store,apply=True,now=reviewed_at)["canonical_fields_filled"]==0
+    rows,*_=live._archive(comp)
+    assert any("stale" in issue for issue in live._coverage(comp,rows,[current],reviewed_at)[3])
+
+
+def test_cached_review_never_overwrites_a_known_identity(tmp_path):
+    store=LiveStore(tmp_path/"conflict.sqlite")
+    fixture={"id":"1","home":"Sevilla FC","away":"Real Oviedo","home_id":559,"away_id":1048,
+             "home_canonical":"Wrong canonical","away_canonical":None}
+    store.import_snapshots("La_Liga",[{"competition":"La_Liga","season":2025,"fixtures":[fixture]}],NOW)
+    original=store.snapshots("La_Liga")
+    with pytest.raises(ValueError,match="conflicts"):
+        live.review_cached_identities("La_Liga",store,apply=True,now=NOW)
+    assert store.snapshots("La_Liga")==original
+
+
 def test_new_reviewed_identity_uses_only_real_prior_day_replay(tmp_path,monkeypatch):
     # A synthetic isolated test with actual frozen model. The new club has no
     # frozen archive games; history begins only at an observed completed match.

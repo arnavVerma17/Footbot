@@ -98,6 +98,50 @@ class LiveStore:
         return {"competition":competition,"seasons":[s["season"] for s in snapshots],
                 "fixtures":sum(len(s["fixtures"]) for s in snapshots),"observed_at":when}
 
+    def review_identities(self,competition,resolve,*,rule_sha256,apply=False,now=None):
+        """Only fill previously missing canonical names in immutable revisions.
+
+        The transaction checks identity consistency across every latest season.
+        Provider fields, source observation times and old rows never change.
+        No provider access, final-score inference or forecast writes occur.
+        """
+        reviewed_at=iso(now or utcnow())
+        revisions=[]; identities=set(); by_id={}; by_name={}
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE" if apply else "BEGIN")
+            for row in self._latest(db,competition):
+                payload=_checked(row)
+                count=0
+                for f in payload["fixtures"]:
+                    for side in ("home","away"):
+                        ident=f[side+"_id"]; key=side+"_canonical"
+                        candidate=resolve(payload["season"],ident,f[side])
+                        if candidate is not None:
+                            if f[key] is not None and f[key]!=candidate:
+                                raise ValueError("Reviewed identity conflicts with existing canonical mapping")
+                            if f[key] is None:
+                                f[key]=candidate; count+=1
+                                identities.add((ident,candidate))
+                        canonical=f[key]
+                        if ident is not None and canonical:
+                            if (ident in by_id and by_id[ident]!=canonical) or (canonical in by_name and by_name[canonical]!=ident):
+                                raise ValueError("Reviewed identity conflicts across provider fixtures")
+                            by_id[ident]=canonical; by_name[canonical]=ident
+                    if f["home_canonical"] and f["home_canonical"]==f["away_canonical"]:
+                        raise ValueError("Reviewed identity would duplicate opponents")
+                if count:
+                    payload["identity_revision"]={"parent_sha256":row["sha256"],"reviewed_at":reviewed_at,
+                        "rule_sha256":rule_sha256,"canonical_fields_filled":count}
+                    revisions.append((row,payload,count))
+            if apply:
+                for row,payload,_ in revisions:
+                    db.execute("INSERT INTO season_snapshots(competition,season,observed_at,payload,sha256) VALUES(?,?,?,?,?)",
+                        (competition,row["season"],row["observed_at"],canonical_json(payload),digest(payload)))
+        return {"competition":competition,"applied":bool(apply),"seasons_revised":[row["season"] for row,_,_ in revisions],
+                "canonical_fields_filled":sum(count for _,_,count in revisions),"distinct_identities":len(identities),
+                "provider_request_performed":False,"observation_times_preserved":True,
+                "note":"Canonical-name additions only; run doctor for current admission status. No forecasts recorded."}
+
     def record(self,competition,fixture,forecast,snapshot_ids,*,now=None):
         supplied=now
         with self.connection() as db:

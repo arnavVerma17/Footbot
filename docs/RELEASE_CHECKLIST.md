@@ -1,6 +1,6 @@
-# Footbot v1.16.1 release checklist
+# Footbot v1.16.2 release checklist
 
-Phase 17 is a **local release candidate**, not an announced public deployment. Run all commands from the project directory in PowerShell, using the existing Python 3.12 virtual environment and authorized prepared historical artifacts.
+Phase 18 is a **local release candidate**, not an announced public deployment. Run all commands from the project directory in PowerShell, using the existing Python 3.12 virtual environment and authorized prepared historical artifacts.
 
 ## 1. Offline validation
 
@@ -31,7 +31,7 @@ Start-Sleep -Seconds 60
 .\.venv\Scripts\python.exe -m src.live doctor
 ```
 
-A preview of two already imported Premier League seasons passed after reviewing Hull and Coventry identities, but a fresh sync is required to apply those mappings to the stored snapshots. Inspect each audit's coverage, required seasons, freshness and exact identity gaps. Manual sync does not enable automatic prediction recording. Do not use historical results as prospective forecasts; keep all private data and diagnostics local.
+All six competitions have been imported at least once in the owner’s environment. A reviewed canonical-name correction can be previewed with `python -m src.live review-identities --competition La_Liga` and applied with the additional `--apply` flag after stopping the server/worker. It appends a revision and does not refresh data age or resolve missing scores; restart before predicting, and rerun `doctor`. Inspect each audit's coverage, required seasons, freshness and exact identity gaps. Manual sync does not enable automatic prediction recording. Do not use historical results as prospective forecasts; keep all private data and diagnostics local.
 
 ## 3. Browser verification
 
@@ -42,8 +42,8 @@ Start `.\.venv\Scripts\python.exe app.py`. Open `http://127.0.0.1:8000/`. Verify
 With Docker Desktop running, after successful preparation of authorized historical artifacts and review of data rights:
 
 ```powershell
-docker build -t footbot:1.16.1 .
-docker run --rm --read-only --tmpfs /tmp -p 127.0.0.1:8000:8000 footbot:1.16.1
+docker build -t footbot:1.16.2 .
+docker run --rm --read-only --tmpfs /tmp -p 127.0.0.1:8000:8000 footbot:1.16.2
 ```
 
 Stop any existing server on port 8000 first. Check `/healthz`, `/readyz`, historical views and denied private endpoints in the running container. Confirm the non-root process and read-only filesystem work, and repeat the browser checks. Do not push the image or publish the demo merely because a local build passes.

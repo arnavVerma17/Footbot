@@ -2,7 +2,15 @@
 
 A Python machine-learning project for pre-match probabilities across the Premier League, La Liga, Serie A, Bundesliga, and Ligue 1. The local historical dataset contains **18,011 matches from August 2015 to May 2025**. This project is an analytics experiment, not a live score or betting system.
 
-## Current milestone: Phase 17 - Release candidate validation and privacy fixes (v1.16.1)
+## Current milestone: Phase 18 - Live onboarding identity reconciliation (v1.16.2)
+
+The owner synchronized all six competitions. The follow-up audit identified 25 previously unmapped competition-specific provider identities (five in La Liga, three in Serie A, six in Bundesliga, four in Ligue 1 and seven in Champions League) in the completed schedules. The exact provider IDs, names and first observed seasons were reviewed against each competition's frozen historical catalog. Returning teams retain their archive identities; new archive identities start from the normal neutral replay state. The optional `review-identities` CLI defaults to a preview, and `--apply` appends immutable canonical-name-only revisions with their parent checksum and rule fingerprint. Original provider observation times stay unchanged, so the normal freshness and score requirements still apply. A previous persisted pipeline verdict cannot certify a revised snapshot.
+
+Verified on copies of the current cache: Premier League, La Liga, Serie A, Bundesliga and Champions League pass full coverage after the reviewed additions. The preview fills 912 missing canonical fields, preserves original snapshot hashes, and produces 49 eligible upcoming fixtures across the five competitions at the audit time; actual eligibility changes with time. All 141 tests, 56 HTTP checks, 13 artifact checks and three targeted Git safety checks passed. After the owner stopped the server, the 912 fields were applied in nine append-only season revisions. The subsequent audit confirmed five of six competitions passed coverage, with 49 eligible upcoming fixtures in the preview window. Original snapshot hashes, observation timestamps and forecast record hashes were verified unchanged. Bundesliga and Champions League had no eligible upcoming fixtures at the audit time (coverage passed, awaiting fixtures), and Ligue 1 was still blocked by the awarded match.
+
+Ligue 1 has a separate provider-awarded past fixture (Nantes vs Toulouse) with no regulation-time score. It remains blocked, independent of identity mapping. Actual browser, container, and data usage gates remain separate from live coverage. See [the release checklist](RELEASE_CHECKLIST.md).
+
+## Phase 17 - Release candidate validation and privacy fixes (v1.16.1)
 
 Added a real loopback HTTP smoke runner (`python -m src.release_smoke`) for the historical demo and static browser-document contract checks. Historical Champions League demo responses no longer instantiate local fixture storage or inspect provider-token configuration. The provider attribution is visible in local mode, and narrow-screen navigation uses its own horizontally scrollable row.
 

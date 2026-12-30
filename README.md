@@ -4,7 +4,7 @@
 
 Footbot estimates pre-match home-win, draw, and away-win probabilities using chronological match histories. It combines model benchmarking, interactive analytics, tournament simulation, and a prospective prediction ledger in a local FastAPI web application.
 
-**Current version:** 1.16.1 (Phase 17 release candidate) · **Python:** 3.12 · **Status:** Historical research demo; local live data requires a provider token and validated coverage.
+**Current version:** 1.16.2 (Phase 18 release candidate) · **Python:** 3.12 · **Status:** Historical research demo; local live data requires a provider token and validated coverage.
 
 ## What it can do
 
@@ -140,8 +140,8 @@ Remove-Item Env:FOOTBOT_MODE
 The Dockerfile is a **prepared-artifact** build, not a fresh-clone training service. First generate the historical dataset and Phase 1–6/UCL artifacts using the setup instructions. With Docker Desktop running, build and preview **locally**:
 
 ```powershell
-docker build -t footbot:1.16.1 .
-docker run --rm --read-only --tmpfs /tmp -p 127.0.0.1:8000:8000 footbot:1.16.1
+docker build -t footbot:1.16.2 .
+docker run --rm --read-only --tmpfs /tmp -p 127.0.0.1:8000:8000 footbot:1.16.2
 ```
 
 The image runs as a non-root user in demo mode with a readiness health check. `.dockerignore` uses a narrow allowlist for historical source and specific prepared artifacts, excluding live databases, `.env.local`, Git metadata and raw domestic CSVs. A fresh clone must regenerate the excluded artifacts **before** the build. Do not push the built image, historical derived datasets, or a hosted service until the relevant data redistribution rights and hosting resource limits have been verified. The container uses port 8000 by default, with `PORT` or `FOOTBOT_PORT` supported in demo mode. No hosted deployment is performed by these commands.
@@ -157,6 +157,18 @@ Run the historical release checks locally with prepared artifacts:
 ```
 
 The HTTP smoke command starts a temporary loopback demo on an assigned port, probes the historical workspaces and checks blocked private routes. It does not require a provider token, make external requests, or confirm browser rendering. Demo Champions League data now excludes locally imported fixture records and provider configuration. Reviewed, provider-ID-specific identity rules resolve Hull City and admit Coventry City as a new club with neutral initial Elo; prior-day observed matches establish its history. Existing snapshots must be synchronized again to use the rules. A preview using the existing Premier League cache passed coverage without rewriting it. Fresh provider synchronization, actual browser checks, container execution and data-use rights remain separate release gates. See [the release checklist](docs/RELEASE_CHECKLIST.md).
+
+### Phase 18: audited live identity corrections
+
+When the live audit exposes a reviewed provider identity that was previously unmapped, re-syncing with the current code applies the exact competition/ID/name/season mapping. Alternatively, preview the explicit offline correction using the already imported season snapshots. Stop the server/worker before applying revisions and restart it afterwards:
+
+```powershell
+.\.venv\Scripts\python.exe -m src.live review-identities --competition La_Liga
+.\.venv\Scripts\python.exe -m src.live review-identities --competition La_Liga --apply
+.\.venv\Scripts\python.exe -m src.live doctor --competition La_Liga
+```
+
+The operation only fills missing canonical names using reviewed rules. It appends a new immutable snapshot linked to its parent SHA-256 and records the rules' code fingerprint, while retaining the original provider observation timestamp, scores, match identifiers and statuses. It neither extends the 48-hour freshness window nor records predictions. Existing canonical names cannot be overwritten, and contradictory identities abort the transaction. The regular coverage audit still applies; Pipeline Monitor's old persisted sync verdict cannot certify a revised snapshot. A future fresh tracked synchronization can establish a new persisted verdict. For an official awarded match with no regulation score, coverage stays blocked pending verified resolution; no score is invented or counted as a played result.
 
 ## Architecture
 
@@ -186,7 +198,7 @@ flowchart LR
 | `src/fixtures/`, `src/live/` | Provider ingestion, snapshot and prediction ledgers |
 | `app.py`, `web/` | FastAPI and browser dashboard |
 | `tests/` | Regression, model, validation and API tests |
-| [docs/MILESTONES.md](docs/MILESTONES.md) | Detailed Phase 1-17 research and reproducibility notes |
+| [docs/MILESTONES.md](docs/MILESTONES.md) | Detailed Phase 1-18 research and reproducibility notes |
 
 ## Data and limitations
 

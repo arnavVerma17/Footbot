@@ -66,7 +66,7 @@ async def lifespan(application):
 app = FastAPI(
     title="Football Match Prediction API",
     description="Historical-data machine learning and statistical goal-estimation engine",
-    version="1.16.1",
+    version="1.16.2",
     lifespan=lifespan
 )
 

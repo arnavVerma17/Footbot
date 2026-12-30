@@ -21,15 +21,51 @@ QUALIFIERS={"PRELIMINARY_ROUND","QUALIFICATION","QUALIFICATION_ROUND_1","QUALIFI
             "QUALIFICATION_ROUND_3","QUALIFICATION_PLAYOFFS"}
 MAX_SYNC_AGE=timedelta(hours=48)
 
-# Reviewed from the complete, actual 2026/27 PL provider schedule, not guessed
-# from similar strings. Keep the ID, name and first verified season together.
-# Hull has historical archive rows; Coventry is a genuinely new archive
-# identity. Replay already starts unseen clubs at the neutral rating with no
-# fabricated games. They become eligible only after real prior-day history.
-REVIEWED_IDENTITIES={"Premier_League":{
-    322:("Hull City AFC","Hull",2026,True),
-    1076:("Coventry City FC","Coventry City",2026,False),
-}}
+# Reviewed against the user's complete 2025/26 and 2026/27 provider schedules
+# and competition-specific frozen archive catalogs. Exact ID, provider name,
+# and first observed season are required. New archive identities enter replay
+# with neutral Elo and earn history only through observed completed games.
+REVIEWED_IDENTITIES={
+    "Premier_League":{
+        322:("Hull City AFC","Hull",2026,True),
+        1076:("Coventry City FC","Coventry City",2026,False),
+    },
+    "La_Liga":{
+        559:("Sevilla FC","Sevilla",2025,True),
+        1048:("Real Oviedo","Real Oviedo",2025,False),
+        84:("Málaga CF","Malaga",2026,True),
+        560:("RC Deportivo La Coruña","La Coruna",2026,True),
+        5335:("Real Racing Club de Santander","Racing Santander",2026,False),
+    },
+    "Serie_A":{
+        7397:("Como 1907","Como",2025,True),
+        487:("AC Pisa 1909","Pisa",2025,False),
+        454:("Venezia FC","Venezia",2026,True),
+    },
+    "Bundesliga":{
+        1:("1. FC Köln","FC Koln",2025,True),
+        7:("Hamburger SV","Hamburg",2025,True),
+        20:("FC St. Pauli 1910","St Pauli",2025,True),
+        6:("FC Schalke 04","Schalke 04",2026,True),
+        29:("SC Paderborn 07","Paderborn",2026,True),
+        719:("SV 07 Elversberg","Elversberg",2026,False),
+    },
+    "Ligue_1":{
+        532:("Angers SCO","Angers",2025,True),
+        1045:("Paris FC","Paris FC",2025,False),
+        545:("FC Metz","Metz",2025,True),
+        535:("Le Mans FC","Le Mans",2026,False),
+    },
+    UCL:{
+        7397:("Como 1907","Como 1907",2026,False),
+        613:("Fenerbahçe SK","Fenerbahçe SK",2026,False),
+        2016:("LASK Linz","LASK Linz",2026,False),
+        1899:("PAE AEK","AEK Athen",2026,True),
+        90:("Real Betis Balompié","Real Betis",2026,False),
+        10233:("Sabah FK","Sabah FK",2026,False),
+        5720:("Viking FK","Viking FK",2026,False),
+    },
+}
 
 
 def _resolve_identity(competition,year,ident,names,catalog):
@@ -48,6 +84,21 @@ def _resolve_identity(competition,year,ident,names,catalog):
                 return None
             return canonical
     return resolve_team(competition,names,catalog)
+
+
+def review_cached_identities(competition,store=None,*,apply=False,now=None):
+    """Preview or append reviewed identity corrections; never refresh feed age."""
+    rows,_,_,_=_archive(competition)
+    catalog={competition:{m[k] for m in rows for k in ("home","away")}}
+
+    def reviewed_only(year,ident,name):
+        # Do not use generic aliases or fuzzy matching to repair cached records.
+        if type(ident) is not int or ident not in REVIEWED_IDENTITIES.get(competition,{}):
+            return None
+        return _resolve_identity(competition,year,ident,[name,""],catalog)
+
+    return (store or LiveStore()).review_identities(competition,reviewed_only,
+                rule_sha256=sha(__file__),apply=apply,now=now)
 
 
 class ProviderError(ValueError):
