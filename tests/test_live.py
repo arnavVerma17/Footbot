@@ -39,6 +39,40 @@ def test_frozen_live_benchmark():
     assert report["test_matches"]==3504
 
 
+def test_reviewed_provider_identities_are_exact_and_season_scoped():
+    catalog={LEAGUE:{"Arsenal","Hull"}}
+    resolve=lambda year,ident,name:live._resolve_identity(LEAGUE,year,ident,[name,""],catalog)
+    assert resolve(2026,322,"Hull City AFC")=="Hull"
+    assert resolve(2026,1076,"Coventry City FC")=="Coventry City"
+    assert resolve(2025,1076,"Coventry City FC") is None
+    assert resolve(2026,99,"Coventry City FC") is None
+    assert resolve(2026,1076,"Arsenal") is None
+    assert resolve(2026,322,"Other Club") is None
+    assert resolve(2026,True,"Arsenal") is None
+    assert live._resolve_identity(LEAGUE,2026,322,["Hull City AFC",""],{LEAGUE:{"Arsenal"}}) is None
+    assert resolve(2026,1,"Arsenal")=="Arsenal"
+
+
+def test_new_reviewed_identity_uses_only_real_prior_day_replay(tmp_path,monkeypatch):
+    # A synthetic isolated test with actual frozen model. The new club has no
+    # frozen archive games; history begins only at an observed completed match.
+    now=datetime(2026,9,10,12,tzinfo=timezone.utc)
+    monkeypatch.setitem(live.DOMESTIC_COUNTS,LEAGUE,2)
+    store=LiveStore(tmp_path/"reviewed.sqlite")
+    previous=[match(101,"Arsenal","Chelsea",datetime(2025,8,10,12,tzinfo=timezone.utc),"FINISHED",(2,0)),
+              match(102,"Chelsea","Arsenal",datetime(2026,5,20,12,tzinfo=timezone.utc),"FINISHED",(1,1))]
+    completed=match(201,"Arsenal","Chelsea",now-timedelta(days=1),"FINISHED",(0,1),year=2026)
+    completed["awayTeam"]={"id":1076,"name":"Coventry City FC"}
+    future=match(202,"Chelsea","Arsenal",now+timedelta(days=1),"TIMED",year=2026)
+    future["homeTeam"]={"id":1076,"name":"Coventry City FC"}
+    live.sync(LEAGUE,store,now=now,fetch=lambda y:payload(previous if y==2025 else [completed,future],year=y))
+    dashboard=live.dashboard(LEAGUE,store,now=now)
+    assert dashboard["ready"] and dashboard["upcoming"][0]["eligible"]
+    club=next(c for c in dashboard["rankings"] if c["club"]=="Coventry City")
+    assert club["matches"]==1 and club["last_played"]=="2026-09-09"
+    assert live.predict(LEAGUE,"202",store,now=now)["fixture"]["home_canonical"]=="Coventry City"
+
+
 def test_missing_provider_and_no_fake_forecasts(tmp_path,monkeypatch):
     monkeypatch.delenv("FOOTBALL_DATA_TOKEN",raising=False)
     store=LiveStore(tmp_path/"live.sqlite")

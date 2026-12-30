@@ -198,7 +198,9 @@ select,input{width:100%;min-width:0;background:var(--surface);border:1px solid v
 #readiness-content[hidden]{display:none!important}
 .demo-notice{display:none;align-items:center;gap:10px;border:1px solid var(--line);background:var(--surface);border-radius:9px;padding:11px 14px;margin-bottom:13px;color:var(--muted);font-size:12px;line-height:1.45}.demo-notice strong{color:var(--text);font-weight:600}
 body[data-mode="demo"] .demo-notice{display:flex}
-body[data-mode="demo"] .nav-btn[data-tab="tab-live"],body[data-mode="demo"] .nav-btn[data-tab="tab-pipeline"],body[data-mode="demo"] .nav-btn[data-tab="tab-fixtures"],body[data-mode="demo"] #tab-live,body[data-mode="demo"] #tab-pipeline,body[data-mode="demo"] #tab-fixtures{display:none!important}
+body[data-mode="demo"] .local-provider-credit{display:none!important}
+.local-provider-credit a{text-decoration:underline;text-underline-offset:2px}
+body[data-mode="demo"] .nav-btn[data-tab="tab-live"],body[data-mode="demo"] .nav-btn[data-tab="tab-pipeline"],body[data-mode="demo"] .nav-btn[data-tab="tab-fixtures"],body[data-mode="demo"] #tab-live,body[data-mode="demo"] #tab-pipeline,body[data-mode="demo"] #tab-fixtures,body[data-mode="demo"] #ucl-private-fixtures{display:none!important}
 .readiness-heading{margin-top:24px;padding-top:16px;border-top:1px solid var(--line)}
 .readiness-gaps{margin:18px 0}
 .readiness-progress-item{display:grid;gap:7px;margin-bottom:14px;padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--surface)}
@@ -210,3 +212,11 @@ body[data-mode="demo"] .nav-btn[data-tab="tab-live"],body[data-mode="demo"] .nav
 .readiness-progress-item progress::-moz-progress-bar{background:var(--accent)}
 #tab-pipeline .live-command{font-size:11px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:750px){#tab-pipeline .section-heading{flex-wrap:wrap;align-items:flex-start}#pipeline-group{max-width:100%;min-width:0}#tab-pipeline .period-control{width:100%}}
+
+/* Keep every workspace reachable without squeezing the brand or the icons. */
+.main-footer{flex-wrap:wrap}
+@media(max-width:740px){
+ .sidebar{display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;gap:6px;padding:9px 12px 6px}
+ .navigation{display:flex;justify-content:flex-start;flex-wrap:nowrap;width:100%;min-width:0;max-width:100%;overflow-x:auto;overflow-y:hidden;gap:4px;padding:2px 0 4px;scrollbar-width:thin}
+ .nav-btn{flex:0 0 36px;width:36px;height:36px}
+}

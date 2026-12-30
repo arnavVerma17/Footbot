@@ -66,7 +66,7 @@ async def lifespan(application):
 app = FastAPI(
     title="Football Match Prediction API",
     description="Historical-data machine learning and statistical goal-estimation engine",
-    version="1.16.0",
+    version="1.16.1",
     lifespan=lifespan
 )
 
@@ -323,8 +323,9 @@ class UCLPredictionRequest(BaseModel):
 
 
 @app.get("/api/champions-league")
-def get_ucl():
-    return fixture_action(ucl_service.overview)
+def get_ucl(request: Request = None):
+    mode=request_mode(request.scope) if request is not None else mode_from_env()
+    return fixture_action(lambda:ucl_service.overview(historical_only=mode=="demo"))
 
 
 @app.get("/api/champions-league/season")

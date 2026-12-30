@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "football-prediction-engine"
-version = "1.16.0"
+version = "1.16.1"
 description = "European football pre-match probability prediction engine"
 requires-python = ">=3.12,<3.13"
 dynamic = ["dependencies"]

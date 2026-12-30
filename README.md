@@ -4,7 +4,7 @@
 
 Footbot estimates pre-match home-win, draw, and away-win probabilities using chronological match histories. It combines model benchmarking, interactive analytics, tournament simulation, and a prospective prediction ledger in a local FastAPI web application.
 
-**Current version:** 1.16.0 (Phase 16) · **Python:** 3.12 · **Status:** Historical research demo; local live data requires a provider token and validated coverage.
+**Current version:** 1.16.1 (Phase 17 release candidate) · **Python:** 3.12 · **Status:** Historical research demo; local live data requires a provider token and validated coverage.
 
 ## What it can do
 
@@ -37,7 +37,7 @@ Python, pandas, NumPy, SciPy, scikit-learn, XGBoost, Joblib, FastAPI, Uvicorn, S
 
 ## Run locally
 
-The public repository includes source code and the attributed CC0 Champions League snapshots. It deliberately excludes domestic raw data, derived features, trained models, local databases, and API credentials. A fresh clone requires data download and model generation.
+The public repository includes source code and the attributed CC0 Champions League snapshots. It deliberately excludes domestic raw data, derived features, trained models, local databases, and API credentials. A fresh clone requires authorized historical input files and model generation.
 
 ### Windows PowerShell
 
@@ -47,8 +47,8 @@ cd Footbot
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 
+# Place authorized domestic CSVs in data/raw first (see Data and limitations).
 # Recreate domestic datasets, models, and monitoring reports.
-.\.venv\Scripts\python.exe run_pipeline.py --download
 .\.venv\Scripts\python.exe run_pipeline.py --all
 
 # Build dedicated Champions League and live-score artifacts.
@@ -62,7 +62,7 @@ py -3.12 -m venv .venv
 
 On macOS/Linux, use `python3.12 -m venv .venv` and replace the Windows interpreter path with `.venv/bin/python`.
 
-Open **http://127.0.0.1:8000/**. The API documentation is at **http://127.0.0.1:8000/docs**. If port 8000 is already in use, stop the old Footbot server before restarting. Initial training may take time. If a historical download fails, obtain the missing official league CSVs from the source and place them in `data/raw/` using the filenames in the downloader.
+Open **http://127.0.0.1:8000/**. The API documentation is at **http://127.0.0.1:8000/docs**. If port 8000 is already in use, stop the old Footbot server before restarting. Initial training may take time. The historical pipeline expects authorized league CSVs in `data/raw/`, named using league codes E0, SP1, I1, D1 and F1 and season codes 1516 through 2425 (for example `E0_1516.csv`). Use the automated downloader only if you have permission under the source terms.
 
 ### Optional live data
 
@@ -140,21 +140,40 @@ Remove-Item Env:FOOTBOT_MODE
 The Dockerfile is a **prepared-artifact** build, not a fresh-clone training service. First generate the historical dataset and Phase 1–6/UCL artifacts using the setup instructions. With Docker Desktop running, build and preview **locally**:
 
 ```powershell
-docker build -t footbot:1.16.0 .
-docker run --rm --read-only --tmpfs /tmp -p 127.0.0.1:8000:8000 footbot:1.16.0
+docker build -t footbot:1.16.1 .
+docker run --rm --read-only --tmpfs /tmp -p 127.0.0.1:8000:8000 footbot:1.16.1
 ```
 
 The image runs as a non-root user in demo mode with a readiness health check. `.dockerignore` uses a narrow allowlist for historical source and specific prepared artifacts, excluding live databases, `.env.local`, Git metadata and raw domestic CSVs. A fresh clone must regenerate the excluded artifacts **before** the build. Do not push the built image, historical derived datasets, or a hosted service until the relevant data redistribution rights and hosting resource limits have been verified. The container uses port 8000 by default, with `PORT` or `FOOTBOT_PORT` supported in demo mode. No hosted deployment is performed by these commands.
 
+### Phase 17: release candidate
+
+Run the historical release checks locally with prepared artifacts:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m src.release_check --git-safety
+.\.venv\Scripts\python.exe -m src.release_smoke
+```
+
+The HTTP smoke command starts a temporary loopback demo on an assigned port, probes the historical workspaces and checks blocked private routes. It does not require a provider token, make external requests, or confirm browser rendering. Demo Champions League data now excludes locally imported fixture records and provider configuration. Reviewed, provider-ID-specific identity rules resolve Hull City and admit Coventry City as a new club with neutral initial Elo; prior-day observed matches establish its history. Existing snapshots must be synchronized again to use the rules. A preview using the existing Premier League cache passed coverage without rewriting it. Fresh provider synchronization, actual browser checks, container execution and data-use rights remain separate release gates. See [the release checklist](docs/RELEASE_CHECKLIST.md).
+
 ## Architecture
 
-```text
-Data sources -> Validation & cleaning -> Pre-match features
-    -> Chronological training & calibration -> Frozen models
-    -> FastAPI endpoints -> Dashboard
-
-Provider -> Validated SQLite snapshots -> Rating replay
-    -> Pre-kickoff forecast ledger -> Regulation-time settlement
+```mermaid
+flowchart LR
+    A[Authorized historical inputs] --> B[Validation and cleaning]
+    B --> C[Pre-match features]
+    C --> D[Chronological training and calibration]
+    D --> E[Frozen models]
+    E --> F[FastAPI historical endpoints]
+    F --> G[Local dashboard]
+    F --> H[Historical-only demo]
+    I[Optional live provider] --> J[Validated SQLite snapshots]
+    J --> K[Rating replay]
+    K --> L[Write-once prediction ledger]
+    L --> M[Regulation-time settlement]
+    M --> G
 ```
 
 | Path | Purpose |
@@ -167,16 +186,16 @@ Provider -> Validated SQLite snapshots -> Rating replay
 | `src/fixtures/`, `src/live/` | Provider ingestion, snapshot and prediction ledgers |
 | `app.py`, `web/` | FastAPI and browser dashboard |
 | `tests/` | Regression, model, validation and API tests |
-| [docs/MILESTONES.md](docs/MILESTONES.md) | Detailed Phase 1-16 research and reproducibility notes |
+| [docs/MILESTONES.md](docs/MILESTONES.md) | Detailed Phase 1-17 research and reproducibility notes |
 
 ## Data and limitations
 
-- Domestic historical CSVs: [Football-Data.co.uk](https://www.football-data.co.uk/data.php). Download from the original provider; these files are not redistributed here.
+- Domestic historical CSVs: [Football-Data.co.uk](https://www.football-data.co.uk/data.php). The provider states restrictions on use, including certain automated/AI and commercial uses. Obtain permission for your intended use before acquiring, training on, publishing derived data or hosting a demo with those inputs. The source repository excludes those CSVs, derived features, and trained model files.
 - Champions League: [OpenFootball Champions League](https://github.com/openfootball/champions-league), CC0-1.0; original source URLs and hashes are recorded in [the manifest](data/ucl/raw/manifest.json).
-- Optional current fixtures/results: [Football-data.org](https://www.football-data.org/).
+- Optional current fixtures/results: [Football-data.org](https://www.football-data.org/). Follow its [account and API terms](https://www.football-data.org/client/register), keep your token private, and preserve the visible local attribution.
 - No player injury, lineup, tracking, or shot-location data is included. Expected goals are statistical estimates, not event-derived xG.
 - This project is a research and educational tool, not a betting system or guaranteed forecast. The local server must not be exposed publicly; the demo profile is a historical-only starting point, not production certification.
 
 ## Roadmap
 
-Next: verify provider access on the user's network for each required season, exercise the prepared Docker build, review data redistribution permissions and complete browser smoke testing. Collect sufficient independently settled prospective forecasts before changing the models or claiming live performance. Publication of source code does not imply that a live hosted service is available.
+Next: complete the [release checklist](docs/RELEASE_CHECKLIST.md), verify provider access for all six competitions, validate the prepared Docker build and browser experience, and clarify data-use rights. Collect sufficient independently settled prospective forecasts before changing the models or claiming live performance. Source-code publication is separate from a hosted demo; neither is performed by the release checks.

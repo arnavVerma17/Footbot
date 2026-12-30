@@ -2,7 +2,17 @@
 
 A Python machine-learning project for pre-match probabilities across the Premier League, La Liga, Serie A, Bundesliga, and Ligue 1. The local historical dataset contains **18,011 matches from August 2015 to May 2025**. This project is an analytics experiment, not a live score or betting system.
 
-## Current milestone: Phase 16 - Historical demo and release readiness (v1.16.0)
+## Current milestone: Phase 17 - Release candidate validation and privacy fixes (v1.16.1)
+
+Added a real loopback HTTP smoke runner (`python -m src.release_smoke`) for the historical demo and static browser-document contract checks. Historical Champions League demo responses no longer instantiate local fixture storage or inspect provider-token configuration. The provider attribution is visible in local mode, and narrow-screen navigation uses its own horizontally scrollable row.
+
+The user's cached Premier League 2025/26 and 2026/27 schedules revealed two real identity gaps. Exact provider-ID, normalized-name and season rules resolve Hull City AFC (322) to the archived Hull identity and admit Coventry City FC (1076) as an observed new team with neutral initial ratings. Replaying 553 prior-day completed matches on a copy of the cached schedules passed the coverage audit with no identity gaps; the original cache was unchanged. A successful fresh sync is needed to persist those mappings. Other competitions remain subject to the normal coverage checks. No live performance is claimed.
+
+Local verification: 112 regression tests passed, 56 real HTTP smoke probes passed, 13 artifact checks and three targeted Git safety checks passed. JavaScript syntax checks passed. These checks do not verify visual rendering.
+
+The historical demo is not yet a public release. The provider could not be reached from the development sandbox, Docker Desktop was unavailable, and visual browser checks remain outstanding. Source publication and hosting with historical artifacts are distinct; the domestic data provider's restrictions must be reviewed before distributing artifacts or hosting them. Follow [the release checklist](RELEASE_CHECKLIST.md).
+
+## Phase 16 - Historical demo and release readiness (v1.16.0)
 
 The server now has explicit local and demo profiles. Local launch is restricted to loopback; private fixture routes also reject nonlocal peers, untrusted host names and cross-origin requests. The demo uses a historical API allowlist, excludes live ledgers/exports and provider automation entirely, hides private local tabs, and caps analytical request size, rate and concurrency. It does not load the optional local credential file. The offline release preflight exercises the seven domestic model variants, Champions League inference, fingerprint checks and historical tournament/tactical options. Health endpoints distinguish process liveness from startup artifact readiness. A Git safety option performs a targeted scan for excluded paths and the locally configured token without disclosing it. A prepared-artifact Dockerfile builds a non-root, historical-only image with a narrow context allowlist and readiness health check. Container build, data rights, live provider coverage and external hosting must be separately verified before claiming a production release.
 

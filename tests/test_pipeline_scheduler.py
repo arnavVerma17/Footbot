@@ -276,7 +276,7 @@ def test_api_and_dashboard_in_disconnected_mode(tmp_path,monkeypatch):
             assert status==200 and not json.loads(raw)["provider_request_performed"]
             assert (await request("/api/pipeline/readiness/export"))[0]==200
             status,html=await request("/")
-            assert status==200 and b"Pipeline monitor" in html and b"readiness.js?v=16" in html
+            assert status==200 and b"Pipeline monitor" in html and b"readiness.js?v=16.1" in html
             assert (await request("/static/pipeline.js"))[0]==200
             assert (await request("/static/readiness.js"))[0]==200
             raw=json.dumps({"competition":LEAGUE}).encode()

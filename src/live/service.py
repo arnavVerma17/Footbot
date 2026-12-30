@@ -6,7 +6,7 @@ import os
 import numpy as np
 import requests
 
-from src.fixtures.store import LEAGUES, STATUSES, resolve_team, timestamp, iso, utcnow
+from src.fixtures.store import LEAGUES, STATUSES, resolve_team, name_key, timestamp, iso, utcnow
 from src.live.model import resources as domestic_resources, sha
 from src.live.store import LiveStore
 from src.ucl.model import resources as ucl_resources, replay, predict_candidate, NAMES
@@ -20,6 +20,34 @@ KNOCKOUT={"PLAYOFFS","PLAYOFF_ROUND_1","PLAYOFF_ROUND_2","KNOCKOUT_ROUND_PLAY_OF
 QUALIFIERS={"PRELIMINARY_ROUND","QUALIFICATION","QUALIFICATION_ROUND_1","QUALIFICATION_ROUND_2",
             "QUALIFICATION_ROUND_3","QUALIFICATION_PLAYOFFS"}
 MAX_SYNC_AGE=timedelta(hours=48)
+
+# Reviewed from the complete, actual 2026/27 PL provider schedule, not guessed
+# from similar strings. Keep the ID, name and first verified season together.
+# Hull has historical archive rows; Coventry is a genuinely new archive
+# identity. Replay already starts unseen clubs at the neutral rating with no
+# fabricated games. They become eligible only after real prior-day history.
+REVIEWED_IDENTITIES={"Premier_League":{
+    322:("Hull City AFC","Hull",2026,True),
+    1076:("Coventry City FC","Coventry City",2026,False),
+}}
+
+
+def _resolve_identity(competition,year,ident,names,catalog):
+    if type(ident) is not int or ident<=0:
+        return None
+    reviewed=REVIEWED_IDENTITIES.get(competition,{})
+    for expected_id,(provider_name,canonical,first_year,historical) in reviewed.items():
+        if ident==expected_id or name_key(names[0])==name_key(provider_name):
+            if ident!=expected_id or name_key(names[0])!=name_key(provider_name) or year<first_year:
+                return None
+            known=resolve_team(competition,[canonical],catalog)
+            existing=resolve_team(competition,names,catalog)
+            if (historical and known!=canonical) or (known is not None and known!=canonical):
+                return None
+            if existing and existing!=canonical:
+                return None
+            return canonical
+    return resolve_team(competition,names,catalog)
 
 
 class ProviderError(ValueError):
@@ -112,7 +140,7 @@ def normalize(payload,competition,year,catalog,now):
             def club(x):
                 name=x.get("name") or "TBD"
                 ident=x.get("id")
-                canonical=resolve_team(competition,[name,x.get("shortName") or ""],catalog) if ident is not None else None
+                canonical=_resolve_identity(competition,year,ident,[name,x.get("shortName") or ""],catalog)
                 return ident,name,canonical
             hi,hn,hc=club(h);ai,an,ac=club(a)
             if (hi is not None and ai is not None and hi==ai) or (hc and ac and hc==ac):

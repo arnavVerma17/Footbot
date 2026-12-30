@@ -43,6 +43,8 @@ def test_demo_blocks_all_private_surfaces_and_never_starts_worker(monkeypatch):
     monkeypatch.setenv("FOOTBOT_PIPELINE_ENABLED","true")
     monkeypatch.setenv("FOOTBOT_PIPELINE_AUTO_FORECAST","true")
     monkeypatch.setattr(server,"make_pipeline",lambda:pytest.fail("Demo must not construct live pipeline"))
+    monkeypatch.setattr(server.ucl_service,"FixtureStore",lambda:pytest.fail("Demo must not read the private UCL fixture database"))
+    monkeypatch.setattr(server.ucl_service,"provider_configured",lambda:pytest.fail("Demo must not inspect provider configuration"))
 
     async def run():
         async with server.lifespan(server.app):
@@ -64,6 +66,9 @@ def test_demo_blocks_all_private_surfaces_and_never_starts_worker(monkeypatch):
             code,_,body=await request(server.app,"/readyz")
             assert code==200 and json.loads(body)["ready"]
             assert (await request(server.app,"/api/overview"))[0]==200
+            code,_,body=await request(server.app,"/api/champions-league")
+            d=json.loads(body)
+            assert code==200 and d["matches"]==1497 and d["fixtures"]==[] and not d["provider_configured"]
             body=json.dumps({"home_team":"Arsenal","away_team":"Chelsea"}).encode()
             code,_,payload=await request(server.app,"/api/predict","POST",body,[(b"content-type",b"application/json")])
             assert code==200 and len(json.loads(payload)["probabilities"])==3

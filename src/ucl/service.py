@@ -19,7 +19,7 @@ def season_summary(matches):
             "champion":champion,"final":final,"start":matches[0]["date"],"end":matches[-1]["date"]}
 
 
-def overview(store=None):
+def overview(store=None, *, historical_only=False):
     rows,manifest,codes,model,report,state=resources()
     seasons=defaultdict(list)
     for m in rows:
@@ -32,11 +32,12 @@ def overview(store=None):
     ranked=sorted([c for c in clubs if c["latest_season"]],key=lambda c:(-c["elo"],c["name"]))
     summaries=[season_summary(lst) for lst in reversed(list(seasons.values()))]
     ranking_views=build_rankings(rows,summaries,clubs)
-    fixture_store=store or FixtureStore()
-    fixtures=[f for f in fixture_store.fixtures() if f["league"]==UCL_NAME]
+    # A hosted historical demo must not touch the private fixture ledger or
+    # disclose whether the local provider is configured.
+    fixtures=[] if historical_only else [f for f in (store or FixtureStore()).fixtures() if f["league"]==UCL_NAME]
     return {"matches":len(rows),"clubs":clubs,"seasons":summaries,
             "latest_season":latest,"data_as_of":rows[-1]["date"],"rankings":ranked,"ranking_views":ranking_views,"report":report,
-            "fixtures":fixtures,"provider_configured":provider_configured(),
+            "fixtures":fixtures,"provider_configured":False if historical_only else provider_configured(),
             "source":{"name":manifest["source"],"license":manifest["license"],"scope":manifest["scope"],
                       "url":"https://github.com/openfootball/champions-league"}}
 
