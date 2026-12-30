@@ -2,7 +2,11 @@
 
 A Python machine-learning project for pre-match probabilities across the Premier League, La Liga, Serie A, Bundesliga, and Ligue 1. The local historical dataset contains **18,011 matches from August 2015 to May 2025**. This project is an analytics experiment, not a live score or betting system.
 
-## Current milestone: Phase 14 - Backend pipeline monitor (v1.14.0)
+## Current milestone: Phase 15 - Live validation audit (v1.15.0)
+
+The Pipeline Monitor now offers an on-demand local admission audit. Its CLI equivalent is `python -m src.live doctor [--competition COMPETITION]`. The inspection reports required season freshness and schedule completeness, full coverage issues, exact unmapped provider IDs and names, current artifact/replay fingerprints, upcoming eligibility, and progress toward a descriptive 100-settled-match target per competition and exact recording policy. Manual and scheduled horizons are separated; previously recorded versions and historical benchmark matches cannot inflate the target. No provider calls, forecasts, or retraining occur during inspection. A missing token and incomplete coverage are explicit blockers rather than successful validation. JSON inspection/export endpoints support reproducing the audit locally. Real provider onboarding and public deployment are not completed by this offline audit.
+
+## Phase 14 - Backend pipeline monitor (v1.14.0)
 
 Phase 14 replaces the browser-tab-only sync timer with an opt-in FastAPI lifespan worker. Configuration and run history are available through the **Pipeline monitor** workspace. SQLite leases coordinate manual, CLI and scheduled Live Center attempts across server processes; incomplete coverage is reported separately from transport success. The worker processes at most one due competition at a time, applies provider pacing, persists retry times and uses HTTP 429 provider-wide backoff. Expired running attempts are treated as interrupted, not successful.
 
@@ -336,4 +340,4 @@ The generated artifacts are local files and are excluded by `.gitignore`; regene
 
 ## Next milestone
 
-Configure the live provider, verify access to every required season and resolve any explicitly unmapped club names. Once full coverage is confirmed, accumulate prospective pre-kickoff forecasts and evaluate their settled outcomes before claiming live performance. Phase 15 should prioritize connecting a real provider, addressing explicit mapping gaps and collecting prospective evidence before further model changes.
+Configure the live provider, verify access to every required season and resolve explicitly unmapped club names using the Phase 15 audit. Once full coverage is confirmed, accumulate prospective pre-kickoff forecasts and evaluate their settled outcomes before claiming live performance. Phase 16 can prepare a safe hosted demonstration; do not expose live-write routes or secrets on a public server without suitable controls.

@@ -19,6 +19,7 @@ from src.ucl import service as ucl_service
 from src.ucl import tournament as ucl_tournament
 from src.ucl import league_stage as ucl_league_stage
 from src.live import service as live_service
+from src.live.readiness import audit as readiness_audit
 from src.live.pipeline import Pipeline, Settings as PipelineSettings, Worker as PipelineWorker, Busy as PipelineBusy
 from src.fixtures.store import FixtureStore, CSV_FIELDS, SOURCE_CSV, SOURCE_PROVIDER
 from src.settings import MASTER, PHASE3_MASTER, ARTIFACTS, BACKTEST_ARTIFACTS, PHASE3_ARTIFACTS, PHASE4_ARTIFACTS, PHASE5_ARTIFACTS, PHASE6_ARTIFACTS
@@ -53,7 +54,7 @@ async def lifespan(application):
 app = FastAPI(
     title="Football Match Prediction API",
     description="Historical-data machine learning and statistical goal-estimation engine",
-    version="1.14.0",
+    version="1.15.0",
     lifespan=lifespan
 )
 
@@ -417,6 +418,18 @@ def pipeline_status(request: Request):
 def pipeline_export(request: Request):
     return Response(json.dumps(pipeline_status(request),ensure_ascii=False,allow_nan=False,indent=2),
                     media_type="application/json",headers={"Content-Disposition":'attachment; filename="footbot_pipeline_report.json"'})
+
+
+@app.get("/api/pipeline/readiness")
+def pipeline_readiness(request: Request, competition: Optional[str] = None):
+    pipeline=getattr(request.app.state,"pipeline",None) or make_pipeline()[0]
+    return fixture_action(lambda: readiness_audit(pipeline,competition))
+
+
+@app.get("/api/pipeline/readiness/export")
+def readiness_export(request: Request, competition: Optional[str] = None):
+    return Response(json.dumps(pipeline_readiness(request,competition),ensure_ascii=False,allow_nan=False,indent=2),
+                    media_type="application/json",headers={"Content-Disposition":'attachment; filename="footbot_readiness_report.json"'})
 
 
 @app.post("/api/fixtures/import")

@@ -7,7 +7,7 @@ from threading import Event
 import pytest
 
 from src.fixtures.store import iso,timestamp
-from src.live import service,monitor
+from src.live import service,monitor,readiness
 from src.live.pipeline import Settings,Registry,Pipeline,Worker,Busy,LEASE,PROVIDER_GAP
 from src.live.store import LiveStore
 
@@ -149,6 +149,70 @@ def test_manual_and_incomplete_runs_never_auto_record(tmp_path,synthetic_provide
     assert other.status()["competitions"][0]["feed_status"]=="coverage_blocked"
 
 
+def test_readiness_disconnected_reports_actual_missing_seasons_without_requests(tmp_path,monkeypatch):
+    monkeypatch.delenv("FOOTBALL_DATA_TOKEN",raising=False)
+    monkeypatch.setattr(service.requests,"get",lambda *a,**kw:pytest.fail("Local audit must not call a provider"))
+    p=Pipeline(Settings(),LiveStore(tmp_path/"audit.sqlite"),clock=lambda:NOW)
+    report=readiness.audit(p,LEAGUE)
+    c=report["competitions"][0]
+    assert not report["provider_request_performed"] and not report["provider_configured"]
+    assert c["state"]=="token_missing" and not c["coverage_ready"]
+    assert c["required_seasons"]==[{"season":2025,"status":"missing","observed_at":None,"fixtures":None,"age_hours":None,"schedule_complete":False}]
+    assert all(x["settled"]==0 and x["remaining"]==100 for x in c["progress"])
+    assert p.store.ledger(LEAGUE)["entries"]==[]
+    assert p.status()["recent_runs"]==[]
+    with pytest.raises(ValueError,match="Unknown competition"):
+        readiness.audit(p,"invalid")
+
+
+def test_readiness_tracks_current_policy_and_does_not_pool_horizons(tmp_path,synthetic_provider):
+    clock,fixtures=synthetic_provider
+    store=LiveStore(tmp_path/"audit.sqlite")
+    p=Pipeline(Settings(True,60,(LEAGUE,),True,24),store,clock=lambda:clock[0])
+    p.tick()
+    c=readiness.audit(p,LEAGUE)["competitions"][0]
+    assert c["coverage_ready"] and c["required_seasons"][0]["status"]=="complete"
+    assert c["progress"][0]["recorded"]==0 and c["progress"][1]["pending"]==1
+    assert c["progress"][1]["settled"]==0 and c["progress"][1]["remaining"]==100
+    different=Pipeline(Settings(True,60,(LEAGUE,),True,12),store,clock=lambda:clock[0])
+    assert readiness.audit(different,LEAGUE)["competitions"][0]["progress"][1]["recorded"]==0
+    clock[0]=NOW+timedelta(days=2)
+    fixtures[1]=_match(102,"Chelsea","Arsenal",NOW+timedelta(hours=8),"FINISHED",(1,1))
+    p.tick()
+    c=readiness.audit(p,LEAGUE)["competitions"][0]
+    assert c["progress"][1]["settled"]==1 and c["progress"][1]["remaining"]==99
+    assert c["progress"][0]["settled"]==0
+    clock[0]+=timedelta(hours=49)
+    c=readiness.audit(p,LEAGUE)["competitions"][0]
+    assert c["state"]=="sync_required" and c["required_seasons"][0]["status"]=="stale"
+
+
+def test_readiness_identifies_unmapped_clubs_by_provider_id(tmp_path,synthetic_provider):
+    clock,fixtures=synthetic_provider
+    # Same provider identity in both fixtures; never silently guess a historical alias.
+    fixtures[0]["homeTeam"]["name"]="Unknown test club"
+    fixtures[1]["awayTeam"]["name"]="Unknown test club"
+    p=Pipeline(Settings(),LiveStore(tmp_path/"audit.sqlite"),clock=lambda:clock[0])
+    p.run(LEAGUE)
+    c=readiness.audit(p,LEAGUE)["competitions"][0]
+    assert c["state"]=="coverage_blocked" and not c["coverage_ready"]
+    assert c["required_seasons"][0]["status"]=="complete"
+    assert c["identity_review"]==[{"provider_id":"1","provider_name":"Unknown test club","seasons":[2025],"completed_prior_day":1,"other_fixtures":1}]
+    assert c["eligible_upcoming"]==0
+
+
+def test_readiness_unavailable_resources_are_not_credential_or_coverage_success(tmp_path,monkeypatch):
+    monkeypatch.setenv("FOOTBALL_DATA_TOKEN","fake-private-token")
+    def invalid(*a,**kw):
+        raise FileNotFoundError("sensitive local path and fake-private-token")
+    monkeypatch.setattr(service,"_prepare",invalid)
+    report=readiness.audit(Pipeline(Settings(),LiveStore(tmp_path/"audit.sqlite"),clock=lambda:NOW))
+    assert len(report["competitions"])==6 and report["coverage_ready_count"]==0
+    assert report["provider_configured"] and not report["provider_request_performed"]
+    assert all(c["state"]=="unavailable" and c["progress"]==[] for c in report["competitions"])
+    assert "fake-private-token" not in json.dumps(report)
+
+
 def test_monitoring_does_not_pool_model_versions_and_policies():
     def e(policy,model,settlement,actual=None):
         return {"fixture":{"kickoff_utc":iso(NOW-timedelta(hours=1))},"created_at":iso(NOW-timedelta(hours=6)),
@@ -208,9 +272,13 @@ def test_api_and_dashboard_in_disconnected_mode(tmp_path,monkeypatch):
             assert status==200 and not d["provider_configured"] and not d["worker_running"]
             assert len(d["competitions"])==6 and d["evaluation"]==[]
             assert (await request("/api/pipeline/export"))[0]==200
+            status,raw=await request("/api/pipeline/readiness")
+            assert status==200 and not json.loads(raw)["provider_request_performed"]
+            assert (await request("/api/pipeline/readiness/export"))[0]==200
             status,html=await request("/")
-            assert status==200 and b"Pipeline monitor" in html and b"pipeline.js?v=14" in html
+            assert status==200 and b"Pipeline monitor" in html and b"readiness.js?v=15" in html
             assert (await request("/static/pipeline.js"))[0]==200
+            assert (await request("/static/readiness.js"))[0]==200
             raw=json.dumps({"competition":LEAGUE}).encode()
             status,_=await request("/api/live/sync","POST",raw,[(b"content-type",b"application/json")])
             assert status==422

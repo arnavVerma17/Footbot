@@ -4,7 +4,7 @@
 
 Footbot estimates pre-match home-win, draw, and away-win probabilities using chronological match histories. It combines model benchmarking, interactive analytics, tournament simulation, and a prospective prediction ledger in a local FastAPI web application.
 
-**Current version:** 1.14.0 (Phase 14) · **Python:** 3.12 · **Status:** Research project; live data requires a provider token.
+**Current version:** 1.15.0 (Phase 15) · **Python:** 3.12 · **Status:** Research project; live data requires a provider token.
 
 ## What it can do
 
@@ -14,6 +14,7 @@ Footbot estimates pre-match home-win, draw, and away-win probabilities using chr
 - **Model Lab & monitoring:** Time-based backtests, log loss, Brier score, calibration, class recall, per-league metrics, and distribution-drift analysis.
 - **Live Center:** Validated season sync, ratings replay, upcoming fixtures, and immutable pre-kickoff forecasts which are settled against subsequent regulation-time results.
 - **Pipeline Monitor:** Opt-in backend scheduling, persistent run history, feed-health diagnostics, provider backoff, and prospective evaluation grouped by exact model version and recording policy.
+- **Live validation:** On-demand admission audit across all six competitions, required season coverage, exact provider identity gaps, current-model fingerprints and policy-specific prospective sample progress.
 
 ## Results
 
@@ -101,6 +102,21 @@ The Pipeline Monitor reports per-competition feed age, last sync, worker heartbe
 
 API: `GET /api/pipeline`, `GET /api/pipeline/export`, `POST /api/live/sync`. `FOOTBOT_PIPELINE_ENABLED=false` disables the server worker. The `.env.example` documents configuration but is not loaded automatically.
 
+### Phase 15: live validation checklist
+
+Visit Pipeline Monitor → **Run local audit** or use the CLI:
+
+```powershell
+.\.venv\Scripts\python.exe -m src.live doctor
+.\.venv\Scripts\python.exe -m src.live doctor --competition Champions_League
+```
+
+The audit checks the current archive/model, required season schedules, cache age, completed-match coverage, and unmapped provider identities (including exact provider IDs). It distinguishes future-only identity gaps from completed-match gaps and reports the exact current model fingerprint. No provider requests, forecast writes, or retraining occur; a configured token is not proof of access. Audit output shows a 100-settled-match descriptive sample target **per competition, model fingerprint, and capture policy/horizon**. The target is not a statistical significance or quality guarantee. Historical holdouts and other model versions do not count.
+
+For genuine validation: (1) configure the provider token locally, (2) run a tracked sync per competition, (3) resolve explicit identity or history gaps without weakening coverage controls, (4) rerun the audit, (5) enable the separately opt-in worker/recording policy if desired, and (6) accumulate settled records for the exact policy. Provider access may be restricted by account plan. Do not upload credentials, private cache, or local databases. Export a local diagnostic JSON using `GET /api/pipeline/readiness/export` (optional `competition` query parameter); the matching inspection endpoint is `GET /api/pipeline/readiness`.
+
+Deployment remains a separate milestone. Keep `app.py` bound to loopback, and do not expose fixture or provider-write APIs publicly without authentication, rate limiting, a proper secret store, and durable database storage. Verify provider data redistribution terms before publishing any cached data.
+
 ## Architecture
 
 ```text
@@ -122,7 +138,7 @@ Provider -> Validated SQLite snapshots -> Rating replay
 | `src/fixtures/`, `src/live/` | Provider ingestion, snapshot and prediction ledgers |
 | `app.py`, `web/` | FastAPI and browser dashboard |
 | `tests/` | Regression, model, validation and API tests |
-| [docs/MILESTONES.md](docs/MILESTONES.md) | Detailed Phase 1–14 research and reproducibility notes |
+| [docs/MILESTONES.md](docs/MILESTONES.md) | Detailed Phase 1-15 research and reproducibility notes |
 
 ## Data and limitations
 
@@ -134,4 +150,4 @@ Provider -> Validated SQLite snapshots -> Rating replay
 
 ## Roadmap
 
-Phase 15: connect a provider with the necessary coverage, resolve real club-identity mapping gaps, and collect sufficient independently settled prospective forecasts for a credible evaluation before changing the models. Publication of source code does not imply that a live hosted service is available.
+Phase 16: complete live provider onboarding and a production-safe demo deployment plan after the Phase 15 audit identifies actual coverage and identity gaps. Collect sufficient independently settled prospective forecasts before changing the models or claiming live performance. Publication of source code does not imply that a live hosted service is available.
