@@ -2,7 +2,11 @@
 
 A Python machine-learning project for pre-match probabilities across the Premier League, La Liga, Serie A, Bundesliga, and Ligue 1. The local historical dataset contains **18,011 matches from August 2015 to May 2025**. This project is an analytics experiment, not a live score or betting system.
 
-## Current milestone: Phase 15 - Live validation audit (v1.15.0)
+## Current milestone: Phase 16 - Historical demo and release readiness (v1.16.0)
+
+The server now has explicit local and demo profiles. Local launch is restricted to loopback; private fixture routes also reject nonlocal peers, untrusted host names and cross-origin requests. The demo uses a historical API allowlist, excludes live ledgers/exports and provider automation entirely, hides private local tabs, and caps analytical request size, rate and concurrency. It does not load the optional local credential file. The offline release preflight exercises the seven domestic model variants, Champions League inference, fingerprint checks and historical tournament/tactical options. Health endpoints distinguish process liveness from startup artifact readiness. A Git safety option performs a targeted scan for excluded paths and the locally configured token without disclosing it. A prepared-artifact Dockerfile builds a non-root, historical-only image with a narrow context allowlist and readiness health check. Container build, data rights, live provider coverage and external hosting must be separately verified before claiming a production release.
+
+## Phase 15 - Live validation audit (v1.15.0)
 
 The Pipeline Monitor now offers an on-demand local admission audit. Its CLI equivalent is `python -m src.live doctor [--competition COMPETITION]`. The inspection reports required season freshness and schedule completeness, full coverage issues, exact unmapped provider IDs and names, current artifact/replay fingerprints, upcoming eligibility, and progress toward a descriptive 100-settled-match target per competition and exact recording policy. Manual and scheduled horizons are separated; previously recorded versions and historical benchmark matches cannot inflate the target. No provider calls, forecasts, or retraining occur during inspection. A missing token and incomplete coverage are explicit blockers rather than successful validation. JSON inspection/export endpoints support reproducing the audit locally. Real provider onboarding and public deployment are not completed by this offline audit.
 
@@ -340,4 +344,4 @@ The generated artifacts are local files and are excluded by `.gitignore`; regene
 
 ## Next milestone
 
-Configure the live provider, verify access to every required season and resolve explicitly unmapped club names using the Phase 15 audit. Once full coverage is confirmed, accumulate prospective pre-kickoff forecasts and evaluate their settled outcomes before claiming live performance. Phase 16 can prepare a safe hosted demonstration; do not expose live-write routes or secrets on a public server without suitable controls.
+Verify actual provider access, resolve explicitly unmapped club names using the Phase 15 audit, and accumulate prospective pre-kickoff forecasts before claiming live performance. Test the prepared Docker image, verify applicable data rights, and review deployment security and resource limits before hosting a historical demonstration.

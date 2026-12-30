@@ -4,7 +4,7 @@
 
 Footbot estimates pre-match home-win, draw, and away-win probabilities using chronological match histories. It combines model benchmarking, interactive analytics, tournament simulation, and a prospective prediction ledger in a local FastAPI web application.
 
-**Current version:** 1.15.0 (Phase 15) · **Python:** 3.12 · **Status:** Research project; live data requires a provider token.
+**Current version:** 1.16.0 (Phase 16) · **Python:** 3.12 · **Status:** Historical research demo; local live data requires a provider token and validated coverage.
 
 ## What it can do
 
@@ -15,6 +15,7 @@ Footbot estimates pre-match home-win, draw, and away-win probabilities using chr
 - **Live Center:** Validated season sync, ratings replay, upcoming fixtures, and immutable pre-kickoff forecasts which are settled against subsequent regulation-time results.
 - **Pipeline Monitor:** Opt-in backend scheduling, persistent run history, feed-health diagnostics, provider backoff, and prospective evaluation grouped by exact model version and recording policy.
 - **Live validation:** On-demand admission audit across all six competitions, required season coverage, exact provider identity gaps, current-model fingerprints and policy-specific prospective sample progress.
+- **Deployment profile:** Isolated historical-only demo, startup inference and fingerprint checks, protected private APIs, and a prepared-artifact Docker build.
 
 ## Results
 
@@ -72,7 +73,7 @@ $env:FOOTBALL_DATA_TOKEN = "YOUR_TOKEN"
 .\.venv\Scripts\python.exe app.py
 ```
 
-Never commit the token. In Live Center, choose a competition and sync required seasons. Forecasts stay locked when history, mapping, or freshness checks fail. No provider token or live data is bundled.
+Never commit the token. For repeat local launches, an optional git-ignored `.env.local` may contain only `FOOTBALL_DATA_TOKEN=YOUR_TOKEN`. Both `python app.py` (including `start_footbot.cmd`) and `python -m src.live ...` load that token if the process environment does not already define it. Other environment settings still need to be exported separately. This is local plaintext configuration, not a production secret store. In Live Center, choose a competition and sync required seasons. Forecasts stay locked when history, mapping, or freshness checks fail. No provider token or live data is bundled.
 
 ### Phase 14: optional automatic backend pipeline
 
@@ -100,7 +101,7 @@ The Pipeline Monitor reports per-competition feed age, last sync, worker heartbe
 .\.venv\Scripts\python.exe -m src.live status
 ```
 
-API: `GET /api/pipeline`, `GET /api/pipeline/export`, `POST /api/live/sync`. `FOOTBOT_PIPELINE_ENABLED=false` disables the server worker. The `.env.example` documents configuration but is not loaded automatically.
+API: `GET /api/pipeline`, `GET /api/pipeline/export`, `POST /api/live/sync`. `FOOTBOT_PIPELINE_ENABLED=false` disables the server worker. The `.env.example` documents configuration but is not loaded automatically; the local launchers optionally read only the provider token from `.env.local`.
 
 ### Phase 15: live validation checklist
 
@@ -115,7 +116,35 @@ The audit checks the current archive/model, required season schedules, cache age
 
 For genuine validation: (1) configure the provider token locally, (2) run a tracked sync per competition, (3) resolve explicit identity or history gaps without weakening coverage controls, (4) rerun the audit, (5) enable the separately opt-in worker/recording policy if desired, and (6) accumulate settled records for the exact policy. Provider access may be restricted by account plan. Do not upload credentials, private cache, or local databases. Export a local diagnostic JSON using `GET /api/pipeline/readiness/export` (optional `competition` query parameter); the matching inspection endpoint is `GET /api/pipeline/readiness`.
 
-Deployment remains a separate milestone. Keep `app.py` bound to loopback, and do not expose fixture or provider-write APIs publicly without authentication, rate limiting, a proper secret store, and durable database storage. Verify provider data redistribution terms before publishing any cached data.
+### Phase 16: historical-only deployment profile
+
+Two server modes separate local research from a prospective hosted demonstration. The default `local` profile binds only `127.0.0.1:8000` through the launcher and retains Live Center, Pipeline Monitor and private fixture workflows. `demo` mode exposes historical analytics only; live/fixture/pipeline APIs (including their read/export endpoints), documentation and unknown API routes are denied. A demo never creates the backend pipeline or loads `.env.local`, even if token/scheduler environment variables are present. The demo UI hides local-only tabs. Its analytical API has a process-wide concurrency cap of four, 240 requests per minute, a 16 KiB POST body limit and basic security headers. These are bounded demo protections, not a replacement for a trusted reverse proxy, TLS, production security assessment or edge rate limiting.
+
+Run the offline release checks with prepared artifacts (no provider calls):
+
+```powershell
+.\.venv\Scripts\python.exe -m src.release_check --git-safety
+```
+
+The preflight exercises all seven domestic model variants and the UCL model, checks the Phase 5/6 fingerprints and historical options. The optional Git check inspects release candidates, index and reachable history for excluded local paths and the configured provider token without printing it. This is a targeted check, not a complete secret scanner. Both app modes expose `GET /healthz` (process alive) and `GET /readyz` (HTTP 200 or 503 using the startup artifact audit). Restart after replacing resources. Neither endpoint certifies live provider access.
+
+To preview the safe historical demo on your computer:
+
+```powershell
+$env:FOOTBOT_MODE = "demo"
+.\.venv\Scripts\python.exe app.py
+# Restore local mode in the terminal after stopping the demo:
+Remove-Item Env:FOOTBOT_MODE
+```
+
+The Dockerfile is a **prepared-artifact** build, not a fresh-clone training service. First generate the historical dataset and Phase 1–6/UCL artifacts using the setup instructions. With Docker Desktop running, build and preview **locally**:
+
+```powershell
+docker build -t footbot:1.16.0 .
+docker run --rm --read-only --tmpfs /tmp -p 127.0.0.1:8000:8000 footbot:1.16.0
+```
+
+The image runs as a non-root user in demo mode with a readiness health check. `.dockerignore` uses a narrow allowlist for historical source and specific prepared artifacts, excluding live databases, `.env.local`, Git metadata and raw domestic CSVs. A fresh clone must regenerate the excluded artifacts **before** the build. Do not push the built image, historical derived datasets, or a hosted service until the relevant data redistribution rights and hosting resource limits have been verified. The container uses port 8000 by default, with `PORT` or `FOOTBOT_PORT` supported in demo mode. No hosted deployment is performed by these commands.
 
 ## Architecture
 
@@ -138,7 +167,7 @@ Provider -> Validated SQLite snapshots -> Rating replay
 | `src/fixtures/`, `src/live/` | Provider ingestion, snapshot and prediction ledgers |
 | `app.py`, `web/` | FastAPI and browser dashboard |
 | `tests/` | Regression, model, validation and API tests |
-| [docs/MILESTONES.md](docs/MILESTONES.md) | Detailed Phase 1-15 research and reproducibility notes |
+| [docs/MILESTONES.md](docs/MILESTONES.md) | Detailed Phase 1-16 research and reproducibility notes |
 
 ## Data and limitations
 
@@ -146,8 +175,8 @@ Provider -> Validated SQLite snapshots -> Rating replay
 - Champions League: [OpenFootball Champions League](https://github.com/openfootball/champions-league), CC0-1.0; original source URLs and hashes are recorded in [the manifest](data/ucl/raw/manifest.json).
 - Optional current fixtures/results: [Football-data.org](https://www.football-data.org/).
 - No player injury, lineup, tracking, or shot-location data is included. Expected goals are statistical estimates, not event-derived xG.
-- This project is a research and educational tool, not a betting system or guaranteed forecast. The local server is not hardened for public deployment.
+- This project is a research and educational tool, not a betting system or guaranteed forecast. The local server must not be exposed publicly; the demo profile is a historical-only starting point, not production certification.
 
 ## Roadmap
 
-Phase 16: complete live provider onboarding and a production-safe demo deployment plan after the Phase 15 audit identifies actual coverage and identity gaps. Collect sufficient independently settled prospective forecasts before changing the models or claiming live performance. Publication of source code does not imply that a live hosted service is available.
+Next: verify provider access on the user's network for each required season, exercise the prepared Docker build, review data redistribution permissions and complete browser smoke testing. Collect sufficient independently settled prospective forecasts before changing the models or claiming live performance. Publication of source code does not imply that a live hosted service is available.

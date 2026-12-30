@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark">
-<title>Footbot — Football Analytics</title><link rel="stylesheet" href="/static/style.css?v=15">
+<title>Footbot — Football Analytics</title><link rel="stylesheet" href="/static/style.css?v=16">
 </head>
 <body>
 <div class="app-shell">
@@ -22,10 +22,11 @@
 <button class="nav-btn" data-tab="tab-models" aria-label="Model lab"><span class="nav-icon" aria-hidden="true">&#9638;</span><span>Model lab</span></button>
 <button class="nav-btn" data-tab="tab-monitor" aria-label="Monitoring"><span class="nav-icon" aria-hidden="true">&#8767;</span><span>Monitoring</span></button>
 </nav>
-<div class="sidebar-bottom"><div class="dataset-indicator"><span class="status-dot" id="status-dot"></span><span id="connection-status">Connecting</span></div><span class="sidebar-date" id="sidebar-date">Historical dataset</span><span class="sidebar-version">Engine v1.15</span></div>
+<div class="sidebar-bottom"><div class="dataset-indicator"><span class="status-dot" id="status-dot"></span><span id="connection-status">Connecting</span></div><span class="sidebar-date" id="sidebar-date">Historical dataset</span><span class="sidebar-version">Engine v1.16</span></div>
 </aside>
 <main class="main-content">
 <header class="workspace-header"><div><h1 id="page-title">Match lab</h1><p id="page-subtitle">Run a fixture through the prediction engine.</p></div><div class="header-control"><label for="league-select">Competition</label><select id="league-select"><option value="Premier_League">Premier League</option><option value="La_Liga">La Liga</option><option value="Serie_A">Serie A</option><option value="Bundesliga">Bundesliga</option><option value="Ligue_1">Ligue 1</option></select></div></header>
+<div id="demo-notice" class="demo-notice" role="status"><span class="status-dot muted"></span><span><strong>Historical demo</strong> — Live data, automation and private prediction records are disabled.</span></div>
 <div class="dataset-strip" aria-label="Dataset overview"><div><span>Historical matches</span><strong id="dataset-matches">—</strong></div><div><span>Leagues</span><strong id="dataset-leagues">—</strong></div><div><span>Data through</span><strong id="dataset-date">—</strong></div><div class="dataset-notice"><span class="status-dot muted"></span><span>Historical model inputs</span></div></div>
 <section id="tab-predictor" class="tab-content active" aria-label="Match lab">
 <div class="match-layout">
@@ -254,4 +255,4 @@ $env:FOOTBOT_PIPELINE_AUTO_FORECAST = "true"
 <article class="panel"><div class="section-heading"><div><h2>Monthly performance</h2><p class="section-caption">All leagues · selected period · lower log loss is better</p></div></div><div class="monitor-chart-scroll"><div id="monitor-timeline" class="monitor-chart" aria-label="Monthly log loss chart"></div></div><p id="monitor-timeline-note" class="forecast-note"></p></article>
 <article class="panel"><div class="section-heading"><h2>League review</h2></div><div class="table-scroll"><table class="data-table"><thead><tr><th>League</th><th>Matches</th><th>Accuracy</th><th>Log loss</th><th>Signals</th><th>Review</th></tr></thead><tbody id="monitor-leagues"></tbody></table></div><h3 class="subheading">Season review (all leagues)</h3><div class="table-scroll"><table class="data-table"><thead><tr><th>Season</th><th>Matches</th><th>Accuracy</th><th>Log loss</th><th>Signals</th><th>Review</th></tr></thead><tbody id="monitor-seasons"></tbody></table></div></article></div></section>
 <footer class="main-footer"><span>Footbot · Historical football analytics</span><span>Prediction research, not a live service.</span></footer>
-</main></div><script src="/static/app.js?v=15"></script><script src="/static/phase5.js?v=15"></script><script src="/static/phase6.js?v=15"></script><script src="/static/phase7.js?v=15"></script><script src="/static/ucl.js?v=15"></script><script src="/static/tournament.js?v=15"></script><script src="/static/league-stage.js?v=15"></script><script src="/static/tactical.js?v=15"></script><script src="/static/live.js?v=15"></script><script src="/static/pipeline.js?v=15"></script><script src="/static/readiness.js?v=15"></script></body></html>
+</main></div><script src="/static/app.js?v=16"></script><script src="/static/phase5.js?v=16"></script><script src="/static/phase6.js?v=16"></script><script src="/static/phase7.js?v=16"></script><script src="/static/ucl.js?v=16"></script><script src="/static/tournament.js?v=16"></script><script src="/static/league-stage.js?v=16"></script><script src="/static/tactical.js?v=16"></script><script src="/static/live.js?v=16"></script><script src="/static/pipeline.js?v=16"></script><script src="/static/readiness.js?v=16"></script></body></html>

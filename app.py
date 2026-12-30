@@ -5,8 +5,7 @@ import pandas as pd
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.staticfiles import StaticFiles
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 from typing import Optional
 
@@ -21,6 +20,7 @@ from src.ucl import league_stage as ucl_league_stage
 from src.live import service as live_service
 from src.live.readiness import audit as readiness_audit
 from src.live.pipeline import Pipeline, Settings as PipelineSettings, Worker as PipelineWorker, Busy as PipelineBusy
+from src.deployment import DemoGuard, mode_from_env, launch_config, request_mode
 from src.fixtures.store import FixtureStore, CSV_FIELDS, SOURCE_CSV, SOURCE_PROVIDER
 from src.settings import MASTER, PHASE3_MASTER, ARTIFACTS, BACKTEST_ARTIFACTS, PHASE3_ARTIFACTS, PHASE4_ARTIFACTS, PHASE5_ARTIFACTS, PHASE6_ARTIFACTS
 
@@ -39,32 +39,55 @@ def make_pipeline():
 
 @asynccontextmanager
 async def lifespan(application):
-    pipeline,error=make_pipeline()
-    worker=PipelineWorker(pipeline)
+    from src.release_check import check_artifacts
+    mode=mode_from_env()
+    application.state.deployment_mode=mode
+    # A demo never instantiates a live store or starts the provider worker,
+    # even if the process environment contains provider/scheduler settings.
+    pipeline,error=make_pipeline() if mode=="local" else (None,None)
+    worker=PipelineWorker(pipeline) if pipeline is not None else None
     application.state.pipeline=pipeline
     application.state.pipeline_configuration_error=error
     application.state.pipeline_worker=worker
-    worker.start()
+    application.state.release_readiness=check_artifacts()
+    if worker:
+        worker.start()
     try:
         yield
     finally:
-        worker.stop()
+        if worker:
+            worker.stop()
+        application.state.deployment_mode=None
+        application.state.pipeline=None
+        application.state.pipeline_worker=None
+        application.state.release_readiness=None
 
 
 app = FastAPI(
     title="Football Match Prediction API",
     description="Historical-data machine learning and statistical goal-estimation engine",
-    version="1.15.0",
+    version="1.16.0",
     lifespan=lifespan
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"]
-)
+# All browser operations are same-origin. Do not grant cross-origin access to
+# private fixture data or expose public demo mutation routes.
+app.add_middleware(DemoGuard)
+
+
+@app.get("/healthz")
+def liveness(request: Request):
+    return {"status":"ok","mode":request_mode(request.scope),"version":app.version}
+
+
+@app.get("/readyz")
+def deployment_readiness(request: Request):
+    report=getattr(request.app.state,"release_readiness",None)
+    ready=bool(report and report["ready"])
+    return JSONResponse({"ready":ready,"mode":request_mode(request.scope),"version":app.version,
+                         "checks":report["checks"] if report else [],
+                         "scope":"Prepared historical resources; not live provider readiness."},
+                        status_code=200 if ready else 503)
 
 # Load data on startup
 def get_data():
@@ -274,7 +297,8 @@ class FixtureForecastRequest(BaseModel):
 def local_write(request):
     # The local dashboard is not an authenticated public write API.
     origin = request.headers.get("origin")
-    if origin and origin not in {"http://127.0.0.1:8000","http://localhost:8000"}:
+    peer=request.client.host if request.client else None
+    if request_mode(request.scope)!="local" or peer not in {"127.0.0.1","::1"} or (origin and origin not in {"http://127.0.0.1:8000","http://localhost:8000"}):
         raise HTTPException(status_code=403, detail="Fixture writes are restricted to the local dashboard")
 
 
@@ -469,9 +493,18 @@ if WEB_DIR.exists():
     app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
 
     @app.get("/")
-    def serve_frontend():
-        return FileResponse(WEB_DIR / "index.html")
+    def serve_frontend(request: Request):
+        mode=request_mode(request.scope)
+        html=(WEB_DIR / "index.html").read_text(encoding="utf-8")
+        return HTMLResponse(html.replace("<body>",f'<body data-mode="{mode}">',1),headers={"Cache-Control":"no-store"})
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("app:app", host="127.0.0.1", port=8000, ws="none")
+    from src.local_config import load_provider_token
+    try:
+        mode,host,port=launch_config()
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
+    if mode=="local":
+        load_provider_token()
+    uvicorn.run("app:app", host=host, port=port, ws="none", proxy_headers=False, server_header=False)

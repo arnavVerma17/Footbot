@@ -4,9 +4,11 @@ import json
 from src.live.service import CODES
 from src.live.pipeline import Pipeline
 from src.live.readiness import audit
+from src.local_config import load_provider_token
 
 
 def main():
+    load_provider_token()
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action",choices=["sync","status","doctor"])
     parser.add_argument("--competition",choices=list(CODES))
