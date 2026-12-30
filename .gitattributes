@@ -1,0 +1,2 @@
+# Preserve the original source bytes: the UCL loader verifies Git blob SHA-1 hashes.
+data/ucl/raw/*.txt -text

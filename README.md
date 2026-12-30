@@ -1,2 +1,108 @@
 # Footbot
-ML-powered football match probabilities, Champions League simulations, tactical analytics, and prospective forecast tracking.
+
+**Football match prediction and analytics engine** — a Python ML project covering Europe's top five domestic leagues and the UEFA Champions League.
+
+Footbot estimates pre-match home-win, draw, and away-win probabilities using chronological match histories. It combines model benchmarking, interactive analytics, tournament simulation, and a prospective prediction ledger in a local FastAPI web application.
+
+**Current version:** 1.13.0 (Phase 13) · **Python:** 3.12 · **Status:** Research project; live data requires a provider token.
+
+## What it can do
+
+- **Match Lab:** Logistic regression, random forest, XGBoost, calibrated probability ensembles, Poisson score estimates, and head-to-head history.
+- **Team analytics:** Elo rankings, team profiles, recent form, and tactical scoreline scenarios.
+- **Champions League:** A dedicated model, historical standings, 11 season archives, club ratings, and knockout/league-stage Monte Carlo simulations.
+- **Model Lab & monitoring:** Time-based backtests, log loss, Brier score, calibration, class recall, per-league metrics, and distribution-drift analysis.
+- **Live Center:** Validated season sync, ratings replay, upcoming fixtures, and immutable pre-kickoff forecasts which are settled against subsequent regulation-time results.
+
+## Results
+
+Domestic historical data: **18,011 matches** across 2015/16–2024/25. Models are selected using chronological validation data, not test accuracy.
+
+| Model | Historical test accuracy | Log loss |
+| --- | ---: | ---: |
+| Training outcome-frequency baseline | 42.55% | 1.07759 |
+| Global Hybrid (Phase 4) | 53.71% | 0.97611 |
+| Score-only Elo + form (Live Center) | 53.05% | 0.98005 |
+
+Test set: 3,504 matches from 2023/24–2024/25. Lower log loss is better. These are retrospective results, **not** measured live performance. Draw prediction remains difficult. The score-only model is separate because the live provider does not supply the historical shot-statistics features.
+
+The Champions League model uses 1,497 main-tournament matches (2015/16–2025/26) and is evaluated separately.
+
+## Technology
+
+Python, pandas, NumPy, SciPy, scikit-learn, XGBoost, Joblib, FastAPI, Uvicorn, SQLite, HTML/CSS/JavaScript, and pytest.
+
+## Run locally
+
+The public repository includes source code and the attributed CC0 Champions League snapshots. It deliberately excludes domestic raw data, derived features, trained models, local databases, and API credentials. A fresh clone requires data download and model generation.
+
+### Windows PowerShell
+
+```powershell
+git clone https://github.com/arnavVerma17/Footbot.git
+cd Footbot
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+# Recreate domestic datasets, models, and monitoring reports.
+.\.venv\Scripts\python.exe run_pipeline.py --download
+.\.venv\Scripts\python.exe run_pipeline.py --all
+
+# Build dedicated Champions League and live-score artifacts.
+.\.venv\Scripts\python.exe -m src.ucl.model
+.\.venv\Scripts\python.exe -m src.live.model
+
+# Verify and launch.
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe app.py
+```
+
+On macOS/Linux, use `python3.12 -m venv .venv` and replace the Windows interpreter path with `.venv/bin/python`.
+
+Open **http://127.0.0.1:8000/**. The API documentation is at **http://127.0.0.1:8000/docs**. If port 8000 is already in use, stop the old Footbot server before restarting. Initial training may take time. If a historical download fails, obtain the missing official league CSVs from the source and place them in `data/raw/` using the filenames in the downloader.
+
+### Optional live data
+
+Register with [Football-data.org](https://www.football-data.org/client/register) and check access to the required seasons. In the same PowerShell session that launches the server:
+
+```powershell
+$env:FOOTBALL_DATA_TOKEN = "YOUR_TOKEN"
+.\.venv\Scripts\python.exe app.py
+```
+
+Never commit the token. In Live Center, choose a competition and sync required seasons. Forecasts stay locked when history, mapping, or freshness checks fail. Auto-sync runs only while the workspace is open in an active browser tab. No provider token or live data is bundled.
+
+## Architecture
+
+```text
+Data sources -> Validation & cleaning -> Pre-match features
+    -> Chronological training & calibration -> Frozen models
+    -> FastAPI endpoints -> Dashboard
+
+Provider -> Validated SQLite snapshots -> Rating replay
+    -> Pre-kickoff forecast ledger -> Regulation-time settlement
+```
+
+| Path | Purpose |
+| --- | --- |
+| `src/data/` | Acquisition, cleaning, historical refresh |
+| `src/features/` | Leakage-aware Elo, form, strength and rolling statistics |
+| `src/models/` | Training and calibrated ensembles |
+| `src/evaluation/` | Backtests, benchmark reports, drift monitoring |
+| `src/ucl/` | Champions League data, forecasts, rankings and simulations |
+| `src/fixtures/`, `src/live/` | Provider ingestion, snapshot and prediction ledgers |
+| `app.py`, `web/` | FastAPI and browser dashboard |
+| `tests/` | Regression, model, validation and API tests |
+| [docs/MILESTONES.md](docs/MILESTONES.md) | Detailed Phase 1–13 research and reproducibility notes |
+
+## Data and limitations
+
+- Domestic historical CSVs: [Football-Data.co.uk](https://www.football-data.co.uk/data.php). Download from the original provider; these files are not redistributed here.
+- Champions League: [OpenFootball Champions League](https://github.com/openfootball/champions-league), CC0-1.0; original source URLs and hashes are recorded in [the manifest](data/ucl/raw/manifest.json).
+- Optional current fixtures/results: [Football-data.org](https://www.football-data.org/).
+- No player injury, lineup, tracking, or shot-location data is included. Expected goals are statistical estimates, not event-derived xG.
+- This project is a research and educational tool, not a betting system or guaranteed forecast. The local server is not hardened for public deployment.
+
+## Roadmap
+
+Phase 14: reliable scheduled synchronization, feed health, and evaluation of real prospective forecasts. Publication of source code does not imply that a live hosted service is available.

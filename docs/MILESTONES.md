@@ -1,0 +1,331 @@
+# Football Match Prediction & Analytics Engine
+
+A Python machine-learning project for pre-match probabilities across the Premier League, La Liga, Serie A, Bundesliga, and Ligue 1. The local historical dataset contains **18,011 matches from August 2015 to May 2025**. This project is an analytics experiment, not a live score or betting system.
+
+## Current milestone: Phase 13 - Live Center and score-only prospective forecasts (v1.13.0)
+
+The **Live center** imports complete competition-season schedules directly from football-data.org into a separate SQLite cache. Select a league or Champions League and synchronize the required seasons since the historical archive ended. The app verifies season identity, full domestic home/away schedule or the UCL 36-club league-phase structure, unique fixture IDs, and response counts. UCL qualifying rounds are excluded, and score settlement uses the documented 90-minute [regularTime](https://docs.football-data.org/general/v4/overtime.html) field for extra-time or penalty matches, not the final shootout result. Provider source: [competition matches API](https://docs.football-data.org/general/v4/competition.html#_matches).
+
+The existing historic archive and Phase 7 ledger are not modified. A new score-only domestic logistic model uses Elo and recent goal/points form, since the provider cannot supply the shot-level features of the frozen hybrid. Training: 12,681 matches (2015/16-2021/22); validation: 1,826 (2022/23); retrospective test: 3,504 (2023/24-2024/25). The validation-selected Elo + form model achieved 53.05% test accuracy, 0.98005 test log loss, compared with 42.55% and 1.07759 for outcome-frequency baseline. This is not measured live performance. The UCL model remains separate.
+
+Ratings are replayed only after all missing seasons have been synchronized and mapped; only completed matches before the current UTC date enter rating updates. Missing scores, past unresolved fixtures, stale snapshots, incomplete schedules and unknown or conflicting completed-match club identities disable the live prediction workflow. Unknown provider clubs require explicit identity mapping; there is no fuzzy matching. Current season future fixtures must have confirmed kickoff times, recent team history, and fall within seven days. The distinct live ledger records immutable timestamped predictions, provider snapshot and model hashes, and settles against subsequent regulation results. Corrected kickoffs and missing regulation scores are excluded. The score-only model is not the same model as the historical Match Lab, and the live and manual/API Phase 7 ledger metrics are not pooled.
+
+To connect the feed, set `FOOTBALL_DATA_TOKEN` in the server environment and restart Footbot. A provider account with access to every required season is needed. On-demand sync is bounded to one competition and up to four required seasons. Auto-sync is opt-in every 30 minutes while the Live center is open in the active browser tab; no background system task is installed. Manual CLI: `python -m src.live sync --competition Premier_League`. Live API: `GET /api/live?competition=La_Liga`, `POST /api/live/sync`, `POST /api/live/predict` and `GET /api/live/ledger/export?competition=La_Liga`. The score-only model can be rebuilt with `python -m src.live.model`.
+
+## Phase 12 - Tactical Analysis Lab (v1.12.0)
+
+The **Tactical analysis** workspace supports the five domestic competitions and Champions League. Compare model outcome probabilities, expected score-distribution goals, team attack/defence indices, Elo, recent form, goals scored and conceded, and available domestic shot statistics (with sample coverage). An interactive full scoreline heatmap includes the modal score, clean-sheet probabilities, both-teams-to-score and three-or-more-goals probabilities. Export the selected score matrix as CSV.
+
+Domestic scoring rates use the existing Phase 3 regularized attack and defence strengths and venue-specific league rates. The outcome forecast uses the validation-selected Phase 4 model; the separately normalized Dixon-Coles score model does not necessarily agree. The score grid uses 0-8 goals per side. The goal-scoring stress test changes home, away or both input rates by 20%, clipping rates to 0.15-5.5; ML probabilities remain unchanged. The scorer explains the league-rate/attack/opponent-concession equation and model agreement without claiming causal attribution. UCL uses the existing dedicated outcome model, training-only conditional score frequencies, and symmetrized neutral-venue distribution. UCL descriptive strengths use smoothed recent goals relative to the archive mean and do not share the domestic model's multiplier scale. UCL does not offer shot statistics or hypothetical tactical changes.
+
+Expected goals are statistical estimates rather than shot-level xG. The data has no player tracking, formations, shot location or lineups; the explanations are deterministic model-based summaries, not an external generative AI service. Both workspaces use the latest imported historical snapshot and do not forecast a live fixture.
+
+API: `GET /api/tactical/options` and `POST /api/tactical/analyze` with `competition`, `home`, `away`, optional `neutral` (UCL only).
+
+## Phase 11 - Champions League League-Stage Lab (v1.11.0)
+
+Open **Tournament lab > League stage** to simulate either archived 36-club campaign (2024/25 or 2025/26) over 1,000-20,000 seeded trials. The real archived pairings provide 144 fixtures, four home and four away per club. All ratings are reconstructed strictly from earlier seasons and frozen at the start of the selected campaign; target-season scores are not used. The validation-selected UCL model and training-only outcome-conditioned score frequencies determine independent 90-minute scorelines. Clubs with no prior archive history receive 1500 Elo.
+
+The lab reports expected rank and points, direct round-of-16 probability, playoff-entry probability, elimination probability, first-place probability, rank distributions, schedule difficulty (mean opponent Elo), individual fixture probabilities, 8th- and 24th-place points percentiles, one internally consistent sample season, and CSV export. Qualification uses the UEFA league-phase format and sporting tie-breaks through opponents' combined goals scored ([UEFA Article 18](https://documents.uefa.com/r/Reglement-de-l-UEFA-Champions-League-2025/26/Article-18-Egalite-de-points-lors-de-la-phase-de-ligue-Online)). Remaining ties use seeded random order because disciplinary points and club coefficients are unavailable. Playoff entry is not equivalent to qualifying for the round of 16. These historical schedule scenarios are neither actual historical standings nor live forecasts. Monte Carlo sampling margins exclude model uncertainty; league-stage qualification probabilities have not been separately calibrated.
+
+API: `GET /api/champions-league/league-stage/options` and `POST /api/champions-league/league-stage` with `season`, `trials` and `seed`.
+
+## Phase 10 - Champions League club ranking views (v1.10.0)
+
+The Champions League workspace now provides three separate, searchable ranking views: **Current strength**, **Historical dominance**, and **Overall index**. Current strength preserves the UCL-only Elo ordering for clubs in the latest imported season (36 clubs). Historical dominance covers all 100 clubs from 2015/16–2025/26, awarding one achievement score per season based on its deepest finish: champion 12, runner-up 8, semi-finalist 5, quarter-finalist 3, round of 16 1, earlier exit 0. Titles and finals are based on actual decisive results, including penalty shootouts. Finals and semi-finals-or-better include champions. Ties on legacy points use titles, finals, semi-finals-or-better, regulation match wins, then club name.
+
+The Overall index combines the latest-season Elo normalized to 0–100 within that season's club set and legacy points normalized to the archive's maximum. The default weights are 60% strength and 40% history; the dashboard slider lets users alter the balance (0–100% strength). The combined ranking includes the latest imported season's clubs only. Scores are unofficial descriptive indices, not UEFA coefficients or statistical win probabilities. Neither historical achievement points nor the slider is an input to the match prediction or tournament simulation. The archive is limited to 11 completed seasons, not all-time UEFA history.
+
+## Phase 9 — Champions League Tournament Lab (v1.9.0)
+
+Construct custom 4-, 8- or 16-club knockout brackets, simulate 1,000–20,000 tournaments with a reproducible seed, view round progression, trophy probabilities and a sample bracket, and export CSV. The simulator derives regulation scorelines from the Phase 8 validation-selected probability model and conditional training-only score frequencies. Two-legged ties have no away-goals rule; a single neutral final, heuristic extra-time model and equally likely penalties resolve the tournament. This is scenario analysis based on frozen historical ratings, not an official draw or a live-season forecast.
+
+## Phase 8 — Champions League (v1.8.0)
+
+A dedicated Champions League workspace now supports 1,497 matches, 100 distinct clubs and 11 completed seasons (2015/16–2025/26), using verified CC0 [OpenFootball Champions League](https://github.com/openfootball/champions-league) text snapshots. Source file checksums and origins are recorded in `data/ucl/raw/manifest.json`. The scope excludes qualifying rounds; the latest result is 30 May 2026. The season archive includes final results, champions, stage-filtered fixtures, and computed group/league-stage performance. Rankings use points, goal difference and goals scored, not official UEFA tie-breakers; the source does not identify groups in 2023/24, so that season uses a global performance comparison.
+
+The UCL-only probability engine replays chronological ratings and recent form, with same-day matches evaluated before results are applied. A neutral-venue feature distinguishes finals and designated neutral 2019/20 knockout rounds. Elo uses designated home/away otherwise. Regulation outcomes are separate from extra time and penalties. There is no domestic-model substitution or qualification prediction.
+
+| UCL benchmark | Validation accuracy | Validation log loss | Test accuracy | Test log loss |
+|---|---:|---:|---:|---:|
+| Training outcome frequencies | 48.00% | 1.0469 | 50.53% | 1.0134 |
+| UCL Elo logistic (selected) | 58.40% | 0.9100 | 54.76% | 0.9792 |
+| UCL Elo + form logistic | 59.20% | 0.9277 | 58.73% | 0.9475 |
+
+Training: 994 matches, 2015/16–2022/23. Validation: 125 matches, 2023/24. Held-out retrospective test: 378 matches, 2024/25–2025/26. Selection is based on validation log loss, not test accuracy. The dedicated model can be rebuilt with `.\.venv\Scripts\python.exe -m src.ucl.model`. Both model artifact and data/code fingerprints are verified during resource loading. The sidebar's Champions League section offers historical match simulations, Elo rankings, a season archive, and benchmark results. UCL fixture imports are accepted for display, but the domestic prospective prediction ledger deliberately blocks UCL predictions. A current fixture provider token and recent data are required before a separate prospective UCL workflow could be evaluated. No 2026/27 matches or live feed are supplied with this snapshot.
+
+## Phase 7 - fixture ingestion and prospective prediction ledger (v1.7.0)
+
+The **Fixtures & ledger** workspace separates actual scheduled matches from historical Match Lab simulations. It supports five domestic leagues and UCL fixture display, optional Football-data.org v4 synchronization (fixtures and full-time results), and a normalized manual CSV fallback. Provider teams are matched to existing historical identities by exact names and explicit aliases; unmatched teams remain visible but cannot be forecast. The API token is read only from the server environment.
+
+Each eligible forecast uses the validation-selected Phase 4 global hybrid and the known kickoff date. Before recording, the application requires a future fixture within seven days, an observed fixture schedule no older than 48 hours, league history within 14 days, both teams' histories within 30 days, and a completed-results dataset strictly before the current UTC date. Same-day history is blocked because the training dataset contains dates, not reliable kickoff timestamps. These freshness rules are deliberately conservative and do not guarantee model quality; forecasts assume no unknown intervening matches.
+
+An append-only SQLite prediction table records the original fixture snapshot, server-generated UTC timestamp, three model probabilities, forecast diagnostics, model and dataset SHA-256 fingerprints, and a record digest. One record per league/home/away/season prevents overwriting or double-counting across sources. Fixture corrections are versioned in an append-only event log. Final scores are reconciled against the original record; cancelled/awarded matches, corrected kickoffs before the prediction, and kickoff moves over 24 hours are excluded. Accuracy, log loss and Brier score are computed only for settled records, separately for source API and unverified CSV entries. The ledger is a local audit aid with SQLite write-once triggers and digest checks, not a cryptographically trusted timestamping or tamper-proof external service.
+
+### Connect the fixture feed
+
+1. Obtain your own API token from [Football-data.org](https://www.football-data.org/client/register). Check account coverage for the five domestic leagues and Champions League.
+2. Set the token in the PowerShell session and start the backend. Never commit the token or paste it into the browser.
+
+```powershell
+$env:FOOTBALL_DATA_TOKEN = "YOUR_TOKEN"
+.\.venv\Scripts\python.exe app.py
+# In another terminal with the token in its environment, run or schedule:
+.\.venv\Scripts\python.exe -m src.fixtures sync
+```
+
+Use the dashboard's **Sync fixtures & results** button or schedule that CLI command. It fetches a bounded schedule (previous 30 days and next 14 days) and requests unresolved older predicted matches by ID. No background schedule is installed by default. The integration follows the [Football-data.org v4 match API](https://docs.football-data.org/general/v4/match.html). A live authenticated request has not been verified because no token is configured.
+
+### CSV fallback and result reconciliation
+
+Download the blank template inside the website, fill the eight columns with real fixture records, and import it. Use a stable fixture ID when updating a fixture; include a timezone in each kickoff (ISO 8601 with Z or explicit offset). Valid statuses include TIMED, SCHEDULED, FINISHED, POSTPONED, CANCELLED, SUSPENDED, IN_PLAY, PAUSED and AWARDED. Leave scores blank unless FINISHED; final scores must be integers and the kickoff must have passed. Use league names Premier_League, La_Liga, Serie_A, Bundesliga, Ligue_1 and Champions_League with exact historical team names where possible. A bad import fails atomically.
+
+```powershell
+.\.venv\Scripts\python.exe -m src.fixtures import "C:\path\to\fixtures.csv"
+.\.venv\Scripts\python.exe -m src.fixtures ledger
+```
+
+The SQLite database lives at `data/fixtures/footbot.sqlite3` (ignored by Git). The audit JSON export includes forecast records, fixture revisions and synchronization history. Back up this database if you want to retain your prospective experiment. Fixture writes are restricted to the local dashboard/API; public deployment requires authentication, rate limiting and persistent storage.
+
+For normal local use, double-click `start_footbot.cmd` in the project directory and leave its terminal open, then visit http://127.0.0.1:8000/. If port 8000 is already in use, stop the previous Footbot instance before starting a new one; the launcher never terminates another process automatically.
+
+**Current limitation:** no live fixture token is configured, and completed historical model inputs still end on 25 May 2025. Scores imported into the fixture ledger are used for settlement only; they do not contain the historical feature dataset's match statistics and are not silently added to the model training history. Import newer official historical data with the existing refresh pipeline before recording prospective forecasts. Empty fixture/ledger states are intentional; no real fixtures or prospective performance are fabricated.
+
+## Phase 6 - model monitoring and forecast diagnostics (v1.6.0)
+
+Phase 6 measures the validation-selected model's performance, calibration and distribution shifts against a fixed 2022/23 validation reference, without refitting the models. It authenticates frozen forecasts, model artifacts and data using SHA-256 and reuses a verified feature cache (or rebuilds pre-match features by chronological replay). It compares 12 pre-match inputs and all three predicted outcome distributions with population stability index (PSI), tracks observed outcome shifts, reports reliability bins, and breaks performance down by month, league and season. Review flags use explicit heuristic thresholds and a 200-match minimum for both comparison populations; they are not significance tests or automatic retraining triggers.
+
+| Metric | Validation reference (1,826 matches) | Historical test (3,504 matches) |
+|---|---:|---:|
+| Accuracy | 53.34% | 53.71% |
+| Log loss | 0.98676 | 0.97611 |
+| Brier score | 0.58805 | 0.58121 |
+| Top-label calibration ECE | 2.00% | 1.94% |
+
+The historical comparison contains one global high-PSI flag (`league_draw_rate`, PSI 0.371), but no global performance degradation threshold was crossed. The three forecast-probability PSI values are below 0.005. This is diagnostic evidence from previously evaluated matches, not a claim of production reliability. The report contains 21 nonempty historical monthly windows and separate league/season reviews. Fresh-data download again failed DNS resolution, leaving newer-season performance unverified.
+
+The Monitoring tab exposes both historical and fresh-season reports, calibration tables and input-drift details. Match Lab now includes probability-margin/entropy indicators, descriptive Elo and recent-form comparisons, five most probable scorelines plus remaining probability, and separate Poisson probability estimates for both teams scoring or three-plus goals. These are not causal model explanations, confidence intervals or guarantees. The API serves `/api/monitoring` (alias `/api/phase6`) and extends `/api/predict` with diagnostics. Stale monitoring reports are rejected rather than displayed as current.
+
+```powershell
+# Build the monitoring report without retraining
+.\.venv\Scripts\python.exe run_pipeline.py --phase6
+# When downloading is available: import, evaluate frozen models, monitor; never refit
+.\.venv\Scripts\python.exe run_pipeline.py --refresh-monitoring
+# After manual ZIP/CSV import:
+.\.venv\Scripts\python.exe run_pipeline.py --phase5 --phase6
+# Stop the old VS Code server with Ctrl+C, then start the current version
+.\.venv\Scripts\python.exe app.py
+```
+
+Report: `models/phase6/monitoring_report.json`.
+
+### Remaining portfolio upgrades after Phase 7
+
+1. Obtain fresh completed-match data and configure the fixture provider; collect real pre-kickoff predictions.
+2. Monte Carlo league-table simulation from recorded fixture schedules; publish title/relegation distributions instead of a single deterministic table.
+3. Model explanation lab with component probabilities and validated, appropriately limited local feature attribution.
+4. Versioned model registry, reproducible Docker deployment, CI checks, and scheduled data-quality/monitoring reports.
+
+## Phase 5 - frozen evaluation, draw decisions and team profiles (v1.5.0)
+
+Phase 5 does not refit the prediction models. It verifies the Phase 2/3/4 artifact hashes, preserves the historical dataset, exports frozen predictions and independently scores new seasons when an imported dataset is available. The new optional draw-sensitive decision mode multiplies the draw decision score by 1.375, selected on 2022/23 validation macro F1 subject to a maximum two-percentage-point validation accuracy loss. It leaves all forecast probabilities and the default predicted outcome unchanged.
+
+| Period | Decision rule | Accuracy | Macro F1 | Draw recall |
+|---|---|---:|---:|---:|
+| 2022/23 validation | Default | 53.34% | 0.4000 | 0.90% |
+| 2022/23 validation | Draw-sensitive | 51.53% | 0.4679 | 24.38% |
+| 2023-2025 historical test | Default | 53.71% | 0.4070 | 0.33% |
+| 2023-2025 historical test | Draw-sensitive | 52.17% | 0.4739 | 20.56% |
+
+This is a classification trade-off, not an improvement to calibrated probability forecasts. Historical test results are retrospective. The Phase 4 global hybrid remains the default probability model. The dataset still contains 18,011 matches through May 2025, and an attempted refresh again failed DNS resolution; zero 2025/26 or later matches have been evaluated.
+
+The dark dashboard adds a **Team profile** with recent 5/10/20-match form, Elo rank among teams appearing in the latest recorded league season, home/away performance, goals, shots with missing-data coverage, and fixture history. Teams that have not appeared in the latest recorded season are explicitly identified. Model Lab shows the draw decision trade-off and new-season evaluation status. `/api/team-profile`, `/api/phase5`, and the optional `draw_sensitive` field in `/api/predict` power these features.
+
+```powershell
+# Build Phase 5 from frozen Phase 4 artifacts (no model training)
+.\.venv\Scripts\python.exe run_pipeline.py --phase5
+
+# When the source becomes accessible, import the newer seasons first
+.\.venv\Scripts\python.exe -m src.data.refresh_phase3 --seasons 2526 2627
+# Alternatively, import the official season ZIP archives as described below.
+# Score the new season with frozen models BEFORE any retraining.
+.\.venv\Scripts\python.exe run_pipeline.py --phase5
+```
+
+The report and probability exports are in `models/phase5/prospective_report.json` and `models/phase5/frozen_forecasts.csv`. Importing a new dataset does not make a stale report valid: rerun Phase 5 to evaluate and update it. Keep original frozen model artifacts until the fresh-season results have been examined.
+
+## Phase 4 - hybrid benchmarking and dashboard redesign (v1.4.0)
+
+Phase 4 blends the established and strength-feature predictors using chronological out-of-fold predictions, with an optional regularized league-specific probability adjustment. The two new models are available as **Global Hybrid (Phase 4)** and **League Calibrated (Phase 4)**. The global hybrid is selected using validation log loss only.
+
+| Model | Validation accuracy | Validation log loss | Historical test accuracy | Historical test log loss |
+|---|---:|---:|---:|---:|
+| Phase 2 calibrated ensemble | 53.34% | 0.98735 | 53.45% | 0.97928 |
+| Phase 3 strength ensemble | 52.96% | 0.98813 | 53.71% | 0.97645 |
+| Phase 4 global hybrid | **53.34%** | **0.98676** | **53.71%** | **0.97611** |
+| Phase 4 league calibrated | 52.96% | 0.98856 | 53.54% | 0.97624 |
+
+League-specific calibration did not improve validation log loss and remains experimental. The global hybrid's historical test log-loss difference versus Phase 2 was -0.00318 (95% paired date-cluster bootstrap interval [-0.00555, -0.00066]). This is a retrospective benchmark: the historical test period was already examined in previous milestones. Genuine new-season performance is still unknown because the newer-season download remains blocked.
+
+The redesigned dashboard includes a restrained graphite-and-sage theme, pitch-inspired match forecasts, independent head-to-head comparisons, searchable team ratings, and a model lab showing chronological benchmark results. `/api/overview` supplies dataset freshness and the validation-selected model; `/api/phase4` supplies the detailed benchmark. The benchmark report and per-match probability CSV are saved in `models/phase4/`.
+
+```powershell
+.\.venv\Scripts\python.exe run_pipeline.py --phase4
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe app.py
+```
+
+## Phase 3 - strength modelling and draw-aware evaluation (v1.3.0)
+
+Phase 3 adds **46 additional pre-match features (104 total)** without changing the Phase 1/2 feature contract. These include shrunk venue-specific scoring and conceding rates, longer-term and exponentially weighted form, opponent Elo and performance residuals, fast Elo, league-specific scoring and draw priors, and an online multiplicative attack/defence goal model. The new ensemble compares strengthened logistic regression, XGBoost, histogram gradient boosting, a two-stage draw classifier, and statistical goal models. The weights and temperature are learned using the same 5,377 out-of-fold training matches as Phase 2.
+
+| Chronological period | Phase 2 accuracy | Phase 3 accuracy | Phase 2 log loss | Phase 3 log loss |
+|---|---:|---:|---:|---:|
+| 2022/23 validation (1,826) | **53.34%** | 52.96% | **0.98735** | 0.98813 |
+| 2023–2025 historical test (3,504) | 53.45% | **53.71%** | 0.97928 | **0.97645** |
+
+The historical test log-loss difference (Phase 3 minus Phase 2) was -0.00283; a 95% date-cluster bootstrap interval was [-0.00599, 0.00054]. It crosses zero. Phase 3 did not win on validation log loss, so **Phase 2 remains the recommended model**; the new model is an optional challenger, not a proven upgrade. The draw-aware classifier received essentially zero ensemble weight from OOF calibration. The Phase 3 ensemble did identify 8 of 900 historical draws by default (0.89% recall), compared with 2 for Phase 2. Its experimental draw-weighted classification identified 270/900 (30% recall), with 51.23% accuracy versus 53.71% for default argmax. It does not change probability forecasts.
+
+### Newer-season data refresh
+
+The tested dataset still ends on 2025-05-25 because direct download DNS failed and the browser blocked the season archive. No 2025/26 or 2026/27 match results have been added or evaluated. The refresh tool is ready and preserves the original Phase 1/2 dataset. It validates season dates, all five league files, uniqueness, and 2025/26 match counts before writing a separate Phase 3 master. The current season is allowed to be incomplete.
+
+```powershell
+# Attempt downloading the 2025/26 and 2026/27 seasons
+.\.venv\Scripts\python.exe -m src.data.refresh_phase3 --seasons 2526 2627
+
+# Or import official ZIP files from https://football-data.co.uk/downloadm.php
+.\.venv\Scripts\python.exe -m src.data.refresh_phase3 --seasons 2526 2627 --archive '2526=C:\path\to\2526.zip' --archive '2627=C:\path\to\2627.zip'
+
+# Or place E0_2526.csv, SP1_2526.csv, I1_2526.csv, D1_2526.csv, F1_2526.csv and matching 2627 files in data/raw_phase3
+.\.venv\Scripts\python.exe -m src.data.refresh_phase3 --seasons 2526 2627 --local-only
+
+# Evaluate the fresh seasons using existing frozen Phase 2/3/4 artifacts first
+.\.venv\Scripts\python.exe run_pipeline.py --phase5
+```
+
+The validation and historical test periods remain fixed. Newly imported seasons are scored separately by frozen models to avoid tuning on that holdout. The API exposes `/api/phase3` and the dashboard shows the validation-selected model, per-league results, confidence interval, and data freshness. Select **Strength Ensemble (Phase 3)** to experiment with the challenger.
+
+## Phase 2 — model evaluation and probability calibration
+
+Phase 1 established a shared, strictly pre-match feature pipeline and Logistic Regression, Random Forest, and XGBoost models. Phase 2 adds:
+
+- Three expanding-window backtests (2019–2022), with 5,377 out-of-fold matches used to learn ensemble weights and temperature.
+- A persisted calibrated ensemble with nonnegative weights summing to one. Training uses only matches before each scoring period. Validation and historical test labels do not fit its calibration.
+- Comparison against an independent Poisson probability baseline and a training-class-frequency baseline.
+- Reported accuracy, macro precision/recall/F1, multiclass log loss, Brier score, top-label expected calibration error (ECE), confusion matrices, class-specific recall and per-league test performance.
+- An experimental draw-sensitive decision rule, selected using out-of-fold macro F1. It is reported separately and does **not** change the default model probabilities or the standard argmax prediction.
+- FastAPI `/api/backtest`, model selection in the web dashboard, and additional automated tests.
+
+### Verified chronological evaluation
+
+| Partition | Matches | Dates |
+|---|---:|---|
+| Training | 12,681 | 2015-08-07 – 2022-05-22 |
+| Validation | 1,826 | 2022-08-05 – 2023-06-04 |
+| Historical test | 3,504 | 2023-08-11 – 2025-05-25 |
+
+| Model | Test accuracy | Test log loss | Test Brier score |
+|---|---:|---:|---:|
+| Calibrated ensemble | 53.45% | **0.9793** | **0.5833** |
+| Logistic Regression | 53.22% | 0.9806 | 0.5843 |
+| Random Forest | 53.31% | 0.9822 | 0.5852 |
+| XGBoost | 53.14% | 0.9834 | 0.5855 |
+| Poisson | 50.91% | 1.0099 | 0.6044 |
+| Training class prior | 42.55% | 1.0776 | 0.6525 |
+
+The ensemble also had the lowest validation log loss (0.9874), but its gains over individual models are small. It did not have the lowest historical-test ECE. The historical test period was already evaluated during Phase 1, so this is a retrospective benchmark, not an untouched prospective holdout.
+
+### Known limitation: draws
+
+There were 900 actual draws in the test period. The default calibrated ensemble selected only five draws, correctly identifying two (0.22% recall). An experimental draw-weighted decision rule tuned on the out-of-fold training predictions selected 886 draws, correctly identifying 252 (28.00% recall). Macro F1 increased from 0.4030 to 0.4731, but overall accuracy fell from 53.45% to 50.57%. The alternative is not deployed as the default decision rule. Goal estimates are rolling historical Poisson estimates, not shot-level expected-goals data.
+
+## Quick start (Windows PowerShell)
+
+Python 3.12 is required by the project's package metadata. If the existing `.venv` is working, use its interpreter directly:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe app.py
+```
+
+Open http://127.0.0.1:8000. Restart any older server process before loading the redesigned dashboard. Choose teams and use the recommended model, **Global Hybrid (Phase 4)**. The Model lab shows the chronological benchmarks and past reports. Predictions are based on the latest available historical data, not live team news or upcoming fixture data.
+
+For a new environment:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+## Reproduce the pipeline
+
+```powershell
+# All local data preparation, models, backtesting, and example prediction
+.\.venv\Scripts\python.exe run_pipeline.py --all
+
+# Phase 2 only, using the existing chronological feature splits
+.\.venv\Scripts\python.exe run_pipeline.py --backtest
+
+# Phase 4 hybrid and league calibration benchmark
+.\.venv\Scripts\python.exe run_pipeline.py --phase4
+
+# Optional network refresh of raw historical inputs
+.\.venv\Scripts\python.exe run_pipeline.py --download
+```
+
+Individual processing flags: `--clean`, `--features`, `--split`, `--train`, `--backtest`, `--phase3`, `--phase4`, `--phase5`, `--phase6`, and `--predict`. Run `--refresh-monitoring` alone to import and evaluate without retraining.
+
+Run inference from the command line:
+
+```powershell
+.\.venv\Scripts\python.exe -m src.prediction.predict --home Arsenal --away Chelsea --league Premier_League --model phase4_global --json
+```
+
+## Architecture
+
+```text
+Raw league CSVs -> clean historical matches -> pre-match feature state
+  -> chronological train / validation / test partitions
+  -> expanding-window model training and OOF predictions
+  -> probability blending and temperature calibration
+  -> fixed ensemble + historical test evaluation
+  -> FastAPI, CLI, analytics dashboard
+```
+
+Pre-match features include Elo ratings, team form, venue history, head-to-head records, recent shot and goal statistics, rest days, and rolling Poisson goals and outcome probabilities. Same-day matches never influence one another. The same feature contract serves training and inference.
+
+## Important paths
+
+| Path | Purpose |
+|---|---|
+| `src/features/prematch.py` | Shared leakage-aware pre-match feature generation |
+| `src/models/train_advanced_models.py` | Phase 1 base models |
+| `src/models/calibrated_ensemble.py` | Probability blend and temperature calibration |
+| `src/evaluation/backtest.py` | Expanding-window evaluation and report generation |
+| `models/phase2/backtest_report.json` | Full metrics, per league, reliability bins, and protocol |
+| `models/phase2/calibrated_ensemble_model.joblib` | Saved Phase 2 model |
+| `src/features/strength.py` | Phase 3 team strength feature state |
+| `src/models/strength_ensemble.py` | Draw-aware classifier and Phase 3 ensemble |
+| `src/evaluation/phase3.py` | Phase 3 walk-forward comparison and evaluation |
+| `src/data/refresh_phase3.py` | Verified, isolated latest-season refresh and ZIP import |
+| `models/phase3/strength_report.json` | Phase 3 metrics, model weights and date-cluster confidence interval |
+| `src/models/league_ensemble.py` | Global hybrid and league probability calibration |
+| `src/evaluation/phase4.py` | Phase 4 chronological training and benchmarking |
+| `models/phase4/benchmark_report.json` | Metrics, validation selection and paired uncertainty |
+| `models/phase4/benchmark_predictions.csv` | Per-match probability exports |
+| `src/evaluation/phase5.py` | Frozen artifact validation, draw-sensitive decisions, prospective scoring |
+| `src/evaluation/team_profile.py` | Team form, season/venue summaries and historical ratings |
+| `models/phase5/prospective_report.json` | Draw decision benchmark and fresh-season evaluation status |
+| `models/phase5/frozen_forecasts.csv` | Frozen per-fixture predictions for available evaluation periods |
+| `src/evaluation/phase6.py` | Fixed-reference performance, calibration and drift monitoring |
+| `models/phase6/monitoring_report.json` | Versioned monitoring report and review flags |
+| `src/prediction/match_predictor.py` | Inference engine |
+| `app.py`, `web/` | API and dashboard |
+| `tests/` | Leakage, calibration, inference, and API checks |
+
+The generated artifacts are local files and are excluded by `.gitignore`; regenerate them when the training data changes. The report includes SHA-256 fingerprints of the splits for reproducibility.
+
+## Next milestone
+
+Configure the live provider, verify access to every required season and resolve any explicitly unmapped club names. Once full coverage is confirmed, accumulate prospective pre-kickoff forecasts and evaluate their settled outcomes before claiming live performance. Phase 14 should prioritize reliable scheduled synchronization, feed-health monitoring and prospective evaluation rather than chasing headline accuracy.

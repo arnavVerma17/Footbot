@@ -1,0 +1,39 @@
+# Football Prediction Engine Configuration
+
+leagues:
+  E0: "Premier_League"
+  SP1: "La_Liga"
+  I1: "Serie_A"
+  D1: "Bundesliga"
+  F1: "Ligue_1"
+
+elo:
+  initial_rating: 1500
+  k_factor: 20
+  home_advantage: 60
+
+features:
+  rolling_window: 5
+  h2h_window: 5
+  poisson_window: 10
+
+splits:
+  train_end: "2022-08-01"
+  validation_end: "2023-08-01"
+
+models:
+  xgboost:
+    n_estimators: 200
+    max_depth: 4
+    learning_rate: 0.05
+    subsample: 0.8
+    colsample_bytree: 0.8
+  random_forest:
+    n_estimators: 180
+    max_depth: 8
+    min_samples_split: 5
+    min_samples_leaf: 2
+  logistic_regression:
+    max_iter: 2000
+    solver: "lbfgs"
+    C: 0.1
