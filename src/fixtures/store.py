@@ -134,9 +134,23 @@ def clean_fixture(row, source, catalog, now, *, home_names=None, away_names=None
 
 
 def parse_csv(content, catalog, now):
-    if len(content)>2_000_000:
-        raise ValueError("CSV is too large (maximum 2 MB)")
-    reader = csv.DictReader(io.StringIO(content.lstrip("\ufeff"), newline=""))
+    # The upload is JSON text, never an executable file or saved filename.
+    # Enforce bytes after decoding as well as the bounded HTTP envelope.
+    try:
+        if len(content.encode("utf-8", errors="strict"))>2_000_000:
+            raise ValueError("CSV is too large (maximum 2 MB)")
+    except UnicodeEncodeError:
+        raise ValueError("CSV must contain valid UTF-8 text") from None
+    if any((ord(ch)<32 and ch not in "\r\n\t") or ord(ch)==127 or ch=="\ufffd" for ch in content):
+        raise ValueError("CSV contains invalid control characters or invalid text")
+    try:
+        return _parse_csv_rows(content, catalog, now)
+    except csv.Error:
+        raise ValueError("Malformed CSV: check quoting and field lengths") from None
+
+
+def _parse_csv_rows(content, catalog, now):
+    reader = csv.DictReader(io.StringIO(content.lstrip("\ufeff"), newline=""), strict=True)
     if reader.fieldnames is None or set(reader.fieldnames)!=set(CSV_FIELDS) or len(reader.fieldnames)!=len(CSV_FIELDS):
         raise ValueError("CSV must contain exactly these columns: "+", ".join(CSV_FIELDS))
     records = []
@@ -146,6 +160,8 @@ def parse_csv(content, catalog, now):
         try:
             if None in row or any(v is None for v in row.values()):
                 raise ValueError("Wrong number of CSV fields")
+            if any(any(ord(ch)<32 or ord(ch)==127 for ch in value) for value in row.values()):
+                raise ValueError("CSV fields must not contain embedded control characters")
             records.append(clean_fixture(row, SOURCE_CSV, catalog, now))
         except (ValueError, TypeError) as exc:
             raise ValueError(f"CSV row {i}: {exc}") from exc

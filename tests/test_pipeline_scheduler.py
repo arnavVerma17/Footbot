@@ -262,7 +262,7 @@ def test_api_and_dashboard_in_disconnected_mode(tmp_path,monkeypatch):
             messages.append(message)
         await server.app({"type":"http","asgi":{"version":"3.0"},"http_version":"1.1","method":method,
                           "scheme":"http","path":path,"raw_path":path.encode(),"query_string":b"","root_path":"",
-                          "headers":list(headers),"client":("127.0.0.1",12345),"server":("127.0.0.1",8000)},receive,send)
+                          "headers":[(b"host",b"127.0.0.1:8000"),*headers],"client":("127.0.0.1",12345),"server":("127.0.0.1",8000)},receive,send)
         return messages[0]["status"],b"".join(m.get("body",b"") for m in messages[1:])
 
     async def run():
@@ -276,7 +276,7 @@ def test_api_and_dashboard_in_disconnected_mode(tmp_path,monkeypatch):
             assert status==200 and not json.loads(raw)["provider_request_performed"]
             assert (await request("/api/pipeline/readiness/export"))[0]==200
             status,html=await request("/")
-            assert status==200 and b"Pipeline monitor" in html and b"readiness.js?v=16.1" in html
+            assert status==200 and b"Pipeline monitor" in html and b"readiness.js?v=19.0" in html
             assert (await request("/static/pipeline.js"))[0]==200
             assert (await request("/static/readiness.js"))[0]==200
             raw=json.dumps({"competition":LEAGUE}).encode()

@@ -2,6 +2,7 @@
 import json
 import math
 import os
+import re
 from pathlib import Path
 import subprocess
 
@@ -58,8 +59,25 @@ def _blocked_path(name):
     private_prefixes = ("data/raw/", "data/raw_phase3/", "data/processed/", "data/features/",
                         "data/live/", "data/fixtures/", "models/", "archive/", "logs/")
     return (p.startswith(private_prefixes) or any(x in (".venv", "venv", "__pycache__", ".pytest_cache") for x in parts)
+            or any(x in (".ssh", ".aws") for x in parts)
             or (parts[-1].startswith(".env") and p != ".env.example")
-            or parts[-1].endswith((".joblib", ".pkl", ".sqlite", ".sqlite3", ".sqlite3-wal", ".sqlite3-shm", ".db", ".log", ".pem", ".key")))
+            or parts[-1] in ("credentials.json", "secrets.json", ".npmrc", "id_rsa", "id_ed25519")
+            or ".tfstate" in parts[-1]
+            or parts[-1].endswith((".joblib", ".pkl", ".sqlite", ".sqlite3", ".sqlite3-wal", ".sqlite3-shm", ".db", ".log", ".pem", ".key", ".p12", ".pfx")))
+
+
+# High-confidence signatures; this is intentionally not a claim of exhaustive
+# secret detection. Keep the matcher(s), not credential values, in source.
+SECRET_SIGNATURES = (
+    rb"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+    rb"gh[pousr]_[A-Za-z0-9]{36,255}",
+    rb"github_pat_[A-Za-z0-9_]{50,255}",
+    rb"(AKIA|ASIA)[A-Z0-9]{16}",
+    rb"AIza[A-Za-z0-9_-]{35}",
+    rb"xox[baprs]-[A-Za-z0-9-]{20,255}",
+    rb"FOOTBALL_DATA_TOKEN[[:blank:]]*=[[:blank:]]*[\"']?[A-Fa-f0-9]{32}",
+)
+SECRET_FILE_LIMIT = 16 * 1024 * 1024
 
 
 def git_safety(root=None):
@@ -78,8 +96,8 @@ def git_safety(root=None):
             return result
 
         names = set(git("ls-files", "-z", "--cached", "--others", "--exclude-standard").stdout.decode("utf-8").split("\0"))-{ "" }
-        history = git("rev-list", "--objects", "--all").stdout.decode("utf-8").splitlines()
-        history_paths = [line.split(" ",1)[1] for line in history if " " in line]
+        history_paths = set(git("log", "--all", "--format=", "--name-only", "-z").stdout.decode("utf-8").split("\0"))-{ "" }
+        revisions = git("rev-list", "--all").stdout.decode("ascii").splitlines()
         checks.append({"name":"private paths excluded from release candidates and reachable history",
                        "ready":not any(_blocked_path(n) for n in (*names,*history_paths))})
         checks.append({"name":"local credential file ignored and untracked", "ready":
@@ -92,27 +110,41 @@ def git_safety(root=None):
                 if sep and name == "FOOTBALL_DATA_TOKEN":
                     tokens.add(value.strip())
         tokens.discard("")
-        found = False
+        candidates = [root / name for name in names]
+        safe_files = all(not p.is_symlink() and (not p.is_file() or p.stat().st_size <= SECRET_FILE_LIMIT) for p in candidates)
+        checks.append({"name":"release candidates contain no symlinks or oversized unreviewed files", "ready":safe_files})
+        found = not safe_files
+        # Git grep consumes patterns on stdin and suppresses all matches, so
+        # neither matched values nor credentials are printed or put on argv.
         for token in tokens:
             raw = token.encode("utf-8")
             for name in names:
                 candidate = root / name
                 if candidate.is_symlink():
                     found = True  # do not read an out-of-tree link
-                elif candidate.is_file() and raw in candidate.read_bytes():
+                elif candidate.is_file() and candidate.stat().st_size <= SECRET_FILE_LIMIT and raw in candidate.read_bytes():
                     found = True
             pattern = raw + b"\n"
             if git("grep", "-q", "-F", "-f", "-", "--cached", data=pattern, ok=(0,1)).returncode==0:
                 found = True
-            for rev in git("rev-list", "--all").stdout.decode("ascii").splitlines():
+            for rev in revisions:
                 if git("grep", "-q", "-F", "-f", "-", rev, data=pattern, ok=(0,1)).returncode==0:
                     found = True
         checks.append({"name":"configured provider token absent from release candidates, index and reachable history",
                        "ready":not found, "token_available_for_check":bool(tokens)})
+        expression = re.compile(b"|".join(SECRET_SIGNATURES).replace(b"[[:blank:]]", b"[ \\t]"))
+        signatures_found = not safe_files or any(expression.search(p.read_bytes()) for p in candidates if p.is_file() and not p.is_symlink())
+        patterns = b"\n".join(SECRET_SIGNATURES)+b"\n"
+        if git("grep", "-q", "-I", "-E", "-f", "-", "--cached", data=patterns, ok=(0,1)).returncode==0:
+            signatures_found = True
+        for rev in revisions:
+            if git("grep", "-q", "-I", "-E", "-f", "-", rev, data=patterns, ok=(0,1)).returncode==0:
+                signatures_found = True
+        checks.append({"name":"known credential signatures absent from candidates, index and reachable history", "ready":not signatures_found})
     except (OSError, RuntimeError, ValueError, UnicodeError):
         checks.append({"name":"Git inspection completed", "ready":False})
     return {"ready":all(c["ready"] for c in checks), "checks":checks,
-            "scope":"Local paths and configured provider token only; still review the staged diff before publication."}
+            "scope":"Targeted paths, configured token and common credential signatures; not a comprehensive secret scanner. Review staged diff and rotate exposed credentials."}
 
 
 if __name__ == "__main__":

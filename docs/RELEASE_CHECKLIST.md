@@ -1,6 +1,6 @@
-# Footbot v1.16.2 release checklist
+# Footbot v1.19.0 release checklist
 
-Phase 18 is a **local release candidate**, not an announced public deployment. Run all commands from the project directory in PowerShell, using the existing Python 3.12 virtual environment and authorized prepared historical artifacts.
+Phase 19 is a **local release candidate**, not an announced public deployment. Run all commands from the project directory in PowerShell, using the existing Python 3.12 virtual environment and authorized prepared historical artifacts.
 
 ## 1. Offline validation
 
@@ -35,20 +35,28 @@ All six competitions have been imported at least once in the owner’s environme
 
 ## 3. Browser verification
 
-Start `.\.venv\Scripts\python.exe app.py`. Open `http://127.0.0.1:8000/`. Verify each workspace, actual prediction inputs, tournament simulations, keyboard navigation, CSV exports where applicable, and the local data-provider credit. Inspect at desktop and at 390px and 320px mobile widths: all navigation buttons should be reachable, with the nav itself scrollable rather than widening the page. Test loading, errors and empty data. In demo mode confirm private tabs and the UCL imported-fixture panel are absent. Record screenshots only after confirming they contain no private data. Browser verification remains pending until these checks actually run.
+**Observed on the running v1.16.2 Docker demo (30 December 2026):** all nine historical workspaces loaded; Liverpool–Chelsea prediction, Champions League historical dominance view, both 1,000-trial tournament simulations and tactical analysis returned results. Ratings, profile, head-to-head, model and monitoring reports rendered. At 320px and 390px the navigation had its own horizontal scroll and the document width stayed within the client width; at 1440px the document width also fit. The demo hid private navigation and the UCL imported-fixture panel. No console error was observed during the checked interactions. Full accessibility, keyboard, error/empty-state, export download and private local-mode browser verification remain outstanding.
+
+Start `.\.venv\Scripts\python.exe app.py`. Open `http://127.0.0.1:8000/`. Verify each workspace, actual prediction inputs, tournament simulations, keyboard navigation, CSV exports where applicable, and the local data-provider credit. Inspect at desktop and at 390px and 320px mobile widths: all navigation buttons should be reachable, with the nav itself scrollable rather than widening the page. Test loading, errors and empty data. In demo mode confirm private tabs and the UCL imported-fixture panel are absent. Record screenshots only after confirming they contain no private data. Only the interactions recorded above are verified; do not infer the remaining checks passed.
 
 ## 4. Local container verification
+
+**Observed in the owner's terminal on 30 December 2026:** `docker build -t footbot:1.16.2 .` finished all 18 build steps. The named `footbot-preview` container ran with its health status `healthy` and loopback-only port `127.0.0.1:8000`; `/readyz` returned `ready:true`, `mode:demo`, `version:1.16.2` and all 13 artifact checks passed. Browser testing used this running container. Inspect the effective runtime user, readonly flag and the private-route HTTP response separately before recording those as verified.
 
 With Docker Desktop running, after successful preparation of authorized historical artifacts and review of data rights:
 
 ```powershell
-docker build -t footbot:1.16.2 .
-docker run --rm --read-only --tmpfs /tmp -p 127.0.0.1:8000:8000 footbot:1.16.2
+docker build -t footbot:1.19.0 .
+docker run --rm --name footbot-preview --read-only --tmpfs /tmp -p 127.0.0.1:8000:8000 footbot:1.19.0
 ```
 
 Stop any existing server on port 8000 first. Check `/healthz`, `/readyz`, historical views and denied private endpoints in the running container. Confirm the non-root process and read-only filesystem work, and repeat the browser checks. Do not push the image or publish the demo merely because a local build passes.
 
-## 5. Source release and hosting are separate decisions
+## 5. Phase 19 security release gates
+
+Review [the fourteen-item audit](SECURITY_AUDIT.md). The earlier container and browser observations refer to 1.16.2, not the hardened 1.19.0 image. Rebuild the latter, verify its non-root/read-only configuration and readiness and retest denied private routes and unexpected static files. Rotate the provider token previously shared outside the local environment; keep the replacement in ignored `.env.local`. Run the targeted Git check; also obtain a current vulnerability advisory scan of Python dependencies and the built image before any public hosting. Dependency consistency alone is not a vulnerability scan.
+
+## 6. Source release and hosting are separate decisions
 
 - Confirm intended use and redistribution permissions for [Football-Data.co.uk historical inputs](https://www.football-data.co.uk/data.php) and [Football-Data.org](https://www.football-data.org/client/register). The CC0 Champions League archive is separately attributed in its manifest. Do not publish domestic derived data, model artifacts or a hosted image without permission for the intended use. A source-only portfolio release does not grant data-use rights.
 - Review the local diff, staged files and targeted Git safety report. Ensure local credentials, SQLite caches, domestic datasets, derived artifacts and model binaries remain excluded. A targeted scan is not a comprehensive security review.

@@ -128,7 +128,7 @@ function exportLeagueStage(){
     const r=leagueStageState.result;if(!r)return;
     const keys=["club","expected_rank","expected_points","expected_gd","first","top8","playoff","eliminated","top24","preseason_elo","prior_games","opponent_elo"];
     const lines=[["season","rating_cutoff","trials","seed",...keys],...r.clubs.map(c=>[r.season,r.rating_cutoff,r.trials,r.seed,...keys.map(k=>c[k])])];
-    const csv=lines.map(l=>l.map(x=>'"'+String(x).replaceAll('"','""')+'"').join(",")).join("\r\n");
+    const csv=lines.map(l=>l.map(csvCell).join(",")).join("\r\n");
     const url=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));
     const a=node("a");a.href=url;a.download="footbot_league_stage_"+r.season+"_seed_"+r.seed+".csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }

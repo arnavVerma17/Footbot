@@ -22,13 +22,16 @@ const dateLabel = value => value ? new Date(value+"T12:00:00").toLocaleDateStrin
 const initials = name => {const words=String(name||"").trim().split(/\s+/); return (words.length>1?words.slice(0,3).map(w=>w[0]).join(""):words[0].slice(0,3)).toUpperCase() || "—";};
 const node = (tag,text,cls) => {const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
 const set = (id,value) => {$(id).textContent=value;};
+// Prevent spreadsheet formula execution in exported text fields, even if an
+// imported/source club name begins with a formula prefix. Keep numbers numeric.
+const csvCell = value => {let text=String(value);if(typeof value==="string"&&/^[\u0000-\u0020\uFEFF]*[=+@-]/.test(text))text="'"+text;return '"'+text.replaceAll('"','""')+'"';};
 function query(path,params={}){const q=new URLSearchParams(params);return "/api/"+path+(q.size?"?"+q.toString():"");}
 // The public demo caps concurrent API work across all clients. Queue this
 // browser's initialization burst instead of immediately overloading that cap.
 let demoInFlight=0;
 const demoRequestQueue=[];
 function releaseDemoSlot(){const next=demoRequestQueue.shift();if(next)next();else demoInFlight--;}
-async function acquireDemoSlot(){if(document.body.dataset.mode!=="demo")return ()=>{};if(demoInFlight<3)demoInFlight++;else await new Promise(resolve=>demoRequestQueue.push(resolve));return releaseDemoSlot;}
+async function acquireDemoSlot(){if(demoInFlight<3)demoInFlight++;else await new Promise(resolve=>demoRequestQueue.push(resolve));return releaseDemoSlot;}
 async function api(path,options={}){const release=await acquireDemoSlot();const {timeoutMs=45000,...fetchOptions}=options;const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),timeoutMs);try{const response=await fetch(path,{...fetchOptions,signal:controller.signal});let data;try{data=await response.json();}catch{throw Error("Server returned an unexpected response");}if(!response.ok)throw Error(typeof data.detail==="string"?data.detail:"Request failed ("+response.status+")");return data;}catch(error){if(error.name==="AbortError")throw Error("Server took too long to respond. Try again after it starts.");throw error;}finally{clearTimeout(timer);release();}}
 function row(tbody,values,cls){const tr=node("tr",undefined,cls);for(const val of values){const td=node("td");if(val instanceof HTMLElement)td.append(val);else td.textContent=val;tr.append(td);}tbody.append(tr);return tr;}
 function emptyRow(tbody,message,cols){tbody.replaceChildren();const td=node("td",message);td.colSpan=cols;const tr=node("tr");tr.append(td);tbody.append(tr);}

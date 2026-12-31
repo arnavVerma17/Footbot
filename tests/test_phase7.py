@@ -59,6 +59,24 @@ def test_import_idempotence_identity_and_atomic_batch(tmp_path):
         db.import_records([fixture(),fixture()],SOURCE_CSV,NOW)
 
 
+def test_csv_rejects_binary_invalid_encoding_bad_quoting_and_oversized_bytes():
+    header=",".join(CSV_FIELDS)+"\n"
+    for invalid in (header+'"unterminated', header+"\x00bad", header+"\ufffd", header+"\ud800", "é"*1_000_001):
+        with pytest.raises(ValueError):
+            parse_csv(invalid,CATALOG,NOW)
+    fields=raw(fid="test\nmultiline")
+    f=io.StringIO();writer=csv.DictWriter(f,fieldnames=CSV_FIELDS);writer.writeheader();writer.writerow(fields)
+    with pytest.raises(ValueError,match="control characters"):
+        parse_csv(f.getvalue(),CATALOG,NOW)
+
+
+def test_sql_metacharacters_are_stored_as_literal_identifier(tmp_path):
+    db=FixtureStore(tmp_path/"bound.sqlite3")
+    unusual="test-' OR 1=1 --"
+    db.import_records([fixture(raw(fid=unusual)),fixture(raw(fid="normal"))],SOURCE_CSV,NOW)
+    assert {f["fixture_id"] for f in db.fixtures()}=={unusual,"normal"}
+
+
 def test_write_once_forecast_and_source_separation(tmp_path):
     db=FixtureStore(tmp_path/"fixtures.sqlite3")
     db.import_records([fixture()],SOURCE_CSV,NOW)

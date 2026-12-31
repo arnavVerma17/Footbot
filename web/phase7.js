@@ -97,8 +97,9 @@ document.addEventListener("DOMContentLoaded",()=>{
   $("fixture-import").addEventListener("click",async()=>{
     const file=$("fixture-file").files[0];
     if(!file){set("fixture-action-status","Choose a fixture CSV first.");return;}
+    if(!/\.csv$/i.test(file.name)){set("fixture-action-status","Choose a .csv text file.");return;}
     if(file.size>2000000){set("fixture-action-status","CSV must be 2 MB or smaller.");return;}
-    try{await fixtureWrite("fixtures/import",{csv:await file.text()});}catch(error){set("fixture-action-status","Could not read the CSV.");}
+    try{const text=new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer());await fixtureWrite("fixtures/import",{csv:text});}catch(error){set("fixture-action-status","Choose a valid UTF-8 CSV file.");}
   });
   $("fixture-league").addEventListener("change",renderFixtureSchedule);
   $("fixture-period").addEventListener("change",renderFixtureSchedule);

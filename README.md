@@ -4,7 +4,7 @@
 
 Footbot estimates pre-match home-win, draw, and away-win probabilities using chronological match histories. It combines model benchmarking, interactive analytics, tournament simulation, and a prospective prediction ledger in a local FastAPI web application.
 
-**Current version:** 1.16.2 (Phase 18 release candidate) · **Python:** 3.12 · **Status:** Historical research demo; local live data requires a provider token and validated coverage.
+**Current version:** 1.19.0 (Phase 19 security release candidate) · **Python:** 3.12 · **Status:** Historical research demo; local live data requires a provider token and validated coverage.
 
 ## What it can do
 
@@ -62,7 +62,7 @@ py -3.12 -m venv .venv
 
 On macOS/Linux, use `python3.12 -m venv .venv` and replace the Windows interpreter path with `.venv/bin/python`.
 
-Open **http://127.0.0.1:8000/**. The API documentation is at **http://127.0.0.1:8000/docs**. If port 8000 is already in use, stop the old Footbot server before restarting. Initial training may take time. The historical pipeline expects authorized league CSVs in `data/raw/`, named using league codes E0, SP1, I1, D1 and F1 and season codes 1516 through 2425 (for example `E0_1516.csv`). Use the automated downloader only if you have permission under the source terms.
+Open **http://127.0.0.1:8000/**. The local API schema is at **http://127.0.0.1:8000/openapi.json** (the external-script Swagger/ReDoc pages are intentionally disabled). If port 8000 is already in use, stop the old Footbot server before restarting. Initial training may take time. The historical pipeline expects authorized league CSVs in `data/raw/`, named using league codes E0, SP1, I1, D1 and F1 and season codes 1516 through 2425 (for example `E0_1516.csv`). Use the automated downloader only if you have permission under the source terms.
 
 ### Optional live data
 
@@ -140,8 +140,8 @@ Remove-Item Env:FOOTBOT_MODE
 The Dockerfile is a **prepared-artifact** build, not a fresh-clone training service. First generate the historical dataset and Phase 1–6/UCL artifacts using the setup instructions. With Docker Desktop running, build and preview **locally**:
 
 ```powershell
-docker build -t footbot:1.16.2 .
-docker run --rm --read-only --tmpfs /tmp -p 127.0.0.1:8000:8000 footbot:1.16.2
+docker build -t footbot:1.19.0 .
+docker run --rm --read-only --tmpfs /tmp -p 127.0.0.1:8000:8000 footbot:1.19.0
 ```
 
 The image runs as a non-root user in demo mode with a readiness health check. `.dockerignore` uses a narrow allowlist for historical source and specific prepared artifacts, excluding live databases, `.env.local`, Git metadata and raw domestic CSVs. A fresh clone must regenerate the excluded artifacts **before** the build. Do not push the built image, historical derived datasets, or a hosted service until the relevant data redistribution rights and hosting resource limits have been verified. The container uses port 8000 by default, with `PORT` or `FOOTBOT_PORT` supported in demo mode. No hosted deployment is performed by these commands.
@@ -169,6 +169,10 @@ When the live audit exposes a reviewed provider identity that was previously unm
 ```
 
 The operation only fills missing canonical names using reviewed rules. It appends a new immutable snapshot linked to its parent SHA-256 and records the rules' code fingerprint, while retaining the original provider observation timestamp, scores, match identifiers and statuses. It neither extends the 48-hour freshness window nor records predictions. Existing canonical names cannot be overwritten, and contradictory identities abort the transaction. The regular coverage audit still applies; Pipeline Monitor's old persisted sync verdict cannot certify a revised snapshot. A future fresh tracked synchronization can establish a new persisted verdict. For an official awarded match with no regulation score, coverage stays blocked pending verified resolution; no score is invented or counted as a played result.
+
+### Phase 19: security audit and local release
+
+See [the 14-point security audit](docs/SECURITY_AUDIT.md) for applicability, concrete file/line evidence, fixes and remaining gates. Both profiles deny unknown routes and unexpected static files, enforce request bounds and JSON schemas, and return defensive HTTP headers. The local profile requires an actual loopback peer, approved Host, and same-origin browser API requests; this is not a multi-user authentication system. The demo has bounded process-wide and per-client budgets, including a lower simulation quota. CSV imports validate a bounded UTF-8 text structure rather than trusting an uploaded filename. No ecommerce or user accounts are present. The targeted Git safety scan is improved but is not an exhaustive secret or dependency scan. Rebuild and verify the corrected image before release and rotate any credentials previously shared outside the local environment.
 
 ## Architecture
 
@@ -198,7 +202,7 @@ flowchart LR
 | `src/fixtures/`, `src/live/` | Provider ingestion, snapshot and prediction ledgers |
 | `app.py`, `web/` | FastAPI and browser dashboard |
 | `tests/` | Regression, model, validation and API tests |
-| [docs/MILESTONES.md](docs/MILESTONES.md) | Detailed Phase 1-18 research and reproducibility notes |
+| [docs/MILESTONES.md](docs/MILESTONES.md) | Detailed Phase 1-19 research and reproducibility notes |
 
 ## Data and limitations
 

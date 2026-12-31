@@ -6,8 +6,8 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse, JSONResponse, Response
-from pydantic import BaseModel, Field
-from typing import Optional
+from pydantic import BaseModel, ConfigDict, Field
+from typing import Annotated, Optional
 
 from src.prediction.match_predictor import MatchPredictor, history
 from src.prediction import tactical
@@ -66,7 +66,8 @@ async def lifespan(application):
 app = FastAPI(
     title="Football Match Prediction API",
     description="Historical-data machine learning and statistical goal-estimation engine",
-    version="1.16.2",
+    version="1.19.0",
+    docs_url=None, redoc_url=None,  # local-only OpenAPI JSON; no external Swagger scripts
     lifespan=lifespan
 )
 
@@ -136,11 +137,19 @@ def overview():
     return {"matches": len(data), "leagues": sorted(data.league.unique()), "start": str(data.date.min().date()),
             "data_as_of": str(data.date.max().date()), "models": models, "recommended_model": recommended, "status": status}
 
-class PredictionRequest(BaseModel):
-    home_team: str
-    away_team: str
-    league: str = "Premier_League"
-    model_type: str = "xgboost"
+class APIRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+ClubName = Annotated[str, Field(min_length=1, max_length=150)]
+CompetitionName = Annotated[str, Field(min_length=1, max_length=60)]
+
+
+class PredictionRequest(APIRequest):
+    home_team: ClubName
+    away_team: ClubName
+    league: CompetitionName = "Premier_League"
+    model_type: str = Field(default="xgboost", min_length=1, max_length=40)
     draw_sensitive: bool = False
 
 @app.get("/api/leagues")
@@ -285,12 +294,12 @@ def get_phase6():
     return report
 
 
-class FixtureImportRequest(BaseModel):
+class FixtureImportRequest(APIRequest):
     csv: str = Field(max_length=2_000_000)
 
 
-class FixtureForecastRequest(BaseModel):
-    source: str
+class FixtureForecastRequest(APIRequest):
+    source: str = Field(min_length=1,max_length=32)
     fixture_id: str = Field(min_length=1, max_length=100)
 
 
@@ -316,7 +325,7 @@ def get_fixtures():
     return fixture_action(fixture_service.fixture_dashboard)
 
 
-class UCLPredictionRequest(BaseModel):
+class UCLPredictionRequest(APIRequest):
     home_team: str = Field(min_length=1,max_length=150)
     away_team: str = Field(min_length=1,max_length=150)
     neutral: bool = False
@@ -338,8 +347,8 @@ def predict_ucl(req: UCLPredictionRequest):
     return fixture_action(lambda: ucl_service.forecast(req.home_team,req.away_team,req.neutral))
 
 
-class UCLTournamentRequest(BaseModel):
-    clubs: list[str] = Field(min_length=4,max_length=16)
+class UCLTournamentRequest(APIRequest):
+    clubs: list[ClubName] = Field(min_length=4,max_length=16)
     trials: int = Field(default=10000,ge=1000,le=20000,strict=True)
     seed: int = Field(default=42,ge=0,le=4294967295,strict=True)
 
@@ -354,7 +363,7 @@ def tournament_simulate(req: UCLTournamentRequest):
     return fixture_action(lambda: ucl_tournament.simulate(req.clubs,req.trials,req.seed))
 
 
-class UCLLeagueStageRequest(BaseModel):
+class UCLLeagueStageRequest(APIRequest):
     season: str = Field(min_length=7, max_length=7)
     trials: int = Field(default=10000, ge=1000, le=20000, strict=True)
     seed: int = Field(default=42, ge=0, le=4294967295, strict=True)
@@ -370,7 +379,7 @@ def league_stage_simulate(req: UCLLeagueStageRequest):
     return fixture_action(lambda: ucl_league_stage.simulate(req.season, req.trials, req.seed))
 
 
-class TacticalRequest(BaseModel):
+class TacticalRequest(APIRequest):
     competition: str = Field(min_length=1, max_length=60)
     home: str = Field(min_length=1, max_length=150)
     away: str = Field(min_length=1, max_length=150)
@@ -387,7 +396,7 @@ def tactical_analyze(req: TacticalRequest):
     return fixture_action(lambda: tactical.analyze(req.competition, req.home, req.away, req.neutral))
 
 
-class LiveSyncRequest(BaseModel):
+class LiveSyncRequest(APIRequest):
     competition: str = Field(min_length=1,max_length=60)
 
 

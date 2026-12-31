@@ -24,6 +24,9 @@ async def request(application, path, method="GET", body=b"", headers=(), client=
         return queue.pop(0) if queue else {"type":"http.disconnect"}
     async def send(message):
         messages.append(message)
+    headers=list(headers)
+    if not any(k.lower()==b"host" for k,_ in headers):
+        headers.append((b"host",b"127.0.0.1:8000"))
     await application({"type":"http","asgi":{"version":"3.0"},"http_version":"1.1","method":method,
                        "scheme":"http","path":path,"raw_path":path.encode(),"query_string":query,"root_path":"",
                        "headers":list(headers),"client":client,"server":("127.0.0.1",8000)},receive,send)
@@ -79,12 +82,15 @@ def test_local_blocks_off_machine_and_untrusted_hosts(monkeypatch):
     import app as server
     monkeypatch.setenv("FOOTBOT_MODE","local")
     async def run():
-        for path in ("/api/live", "/api/pipeline", "/api/fixtures"):
+        for path in ("/api/live", "/api/pipeline", "/api/fixtures", "/api/champions-league", "/openapi.json", "/", "/static/app.js"):
             assert (await request(server.app,path,client=("198.51.100.3",12345)))[0]==403
             assert (await request(server.app,path,headers=[(b"host",b"evil.example")]))[0]==403
-            assert (await request(server.app,path,headers=[(b"origin",b"https://evil.example")]))[0]==403
+            if path.startswith("/api/"):
+                assert (await request(server.app,path,headers=[(b"origin",b"https://evil.example")]))[0]==403
         code,headers,body=await request(server.app,"/")
         assert code==200 and b'data-mode="local"' in body
+        assert b"frame-ancestors 'none'" in headers[b"content-security-policy"]
+        assert headers[b"cache-control"]==b"no-store"
     asyncio.run(run())
 
 
@@ -98,7 +104,7 @@ def test_demo_rejects_oversized_request_content_and_stream(monkeypatch):
         assert (await request(guard,"/api/predict","POST",b"{}",[(b"content-length",over)]))[0]==413
         chunks=[{"type":"http.request","body":b"x"*deployment.MAX_BODY_BYTES,"more_body":True},
                 {"type":"http.request","body":b"x","more_body":False}]
-        assert (await request(guard,"/api/predict","POST",chunks=chunks))[0]==413
+        assert (await request(guard,"/api/predict","POST",headers=[(b"content-type",b"application/json")],chunks=chunks))[0]==413
         assert (await request(guard,"/api/teams",query=b"x"*(deployment.MAX_QUERY_BYTES+1)))[0]==414
         assert guard.active==0
     asyncio.run(run())
@@ -139,3 +145,78 @@ def test_demo_concurrency_limit_is_bounded(monkeypatch):
         finish.set()
         assert (await task)[0]==200 and guard.active==0
     asyncio.run(run())
+
+
+def test_local_boundary_blocks_cross_site_and_undocumented_routes(monkeypatch):
+    monkeypatch.setenv("FOOTBOT_MODE","local")
+    from starlette.responses import JSONResponse
+    async def downstream(scope,receive,send):
+        await JSONResponse({"ok":True})(scope,receive,send)
+    guard=deployment.DemoGuard(downstream)
+    async def run():
+        for headers in ([(b"sec-fetch-site",b"cross-site")],[(b"sec-fetch-site",b"same-site")],
+                        [(b"referer",b"https://foreign.example/page")],[(b"origin",b"null")],
+                        [(b"host",b"rebind.example"),(b"x-forwarded-host",b"localhost:8000")]):
+            assert (await request(guard,"/api/champions-league",headers=headers))[0]==403
+        assert (await request(guard,"/api/champions-league",client=("198.51.100.6",80),headers=[(b"x-forwarded-for",b"127.0.0.1")]))[0]==403
+        for path in ("/admin", "/api/new", "/static/.env", "/static/private.json", "/static/index.html", "/static/../.env.local"):
+            assert (await request(guard,path))[0]==403
+        assert (await request(guard,"/api/fixtures",headers=[(b"host",b"localhost:8000"),(b"host",b"evil.example")]))[0]==400
+        code,headers,_=await request(guard,"/api/champions-league",headers=[(b"origin",b"http://localhost:8000"),(b"sec-fetch-site",b"same-origin")])
+        assert code==200 and headers[b"cross-origin-resource-policy"]==b"same-origin" and headers[b"cache-control"]==b"no-store"
+    asyncio.run(run())
+
+
+def test_local_json_body_budget_and_provider_pacing(monkeypatch):
+    monkeypatch.setenv("FOOTBOT_MODE","local")
+    monkeypatch.setattr(deployment,"MAX_IMPORT_BODY_BYTES",32)
+    from starlette.responses import JSONResponse
+    async def downstream(scope,receive,send):
+        assert (await receive())["body"]==b"{}"
+        await JSONResponse({"ok":True})(scope,receive,send)
+    guard=deployment.DemoGuard(downstream)
+    json_headers=[(b"content-type",b"application/json")]
+    async def run():
+        assert (await request(guard,"/api/fixtures/import","POST",b"x"*33,json_headers))[0]==413
+        assert (await request(guard,"/api/predict","POST",b"{}",[(b"content-type",b"text/plain")]))[0]==415
+        assert (await request(guard,"/api/predict","POST",b"{}",json_headers+[(b"content-encoding",b"gzip")]))[0]==415
+        assert (await request(guard,"/api/fixtures/import","POST",b"{}",json_headers))[0]==200
+        assert (await request(guard,"/api/fixtures/sync","POST",b"{}",json_headers))[0]==200
+        code,headers,_=await request(guard,"/api/live/sync","POST",b"{}",json_headers)
+        assert code==429 and int(headers[b"retry-after"])>0
+        guard.sync_not_before=0
+        assert (await request(guard,"/api/live/sync","POST",b"{}",json_headers))[0]==200
+        assert guard.active==0 and not guard.sync_active
+    asyncio.run(run())
+
+
+def test_demo_limits_each_client_without_trusting_forwarded_identity(monkeypatch):
+    monkeypatch.setenv("FOOTBOT_MODE","demo")
+    monkeypatch.setattr(deployment,"DEMO_CLIENT_REQUESTS_PER_MINUTE",2)
+    monkeypatch.setattr(deployment,"DEMO_CLIENT_SIMULATIONS_PER_MINUTE",1)
+    from starlette.responses import JSONResponse
+    async def downstream(scope,receive,send):
+        await JSONResponse({"ok":True})(scope,receive,send)
+    guard=deployment.DemoGuard(downstream)
+    a,b=("198.51.100.1",1),("198.51.100.2",2)
+    async def run():
+        path="/api/champions-league/tournament"
+        headers=[(b"content-type",b"application/json")]
+        assert (await request(guard,path,"POST",b"{}",headers,client=a))[0]==200
+        assert (await request(guard,path,"POST",b"{}",headers,client=a))[0]==429
+        assert (await request(guard,"/api/teams",client=a))[0]==200
+        assert (await request(guard,"/api/teams",client=a,headers=[(b"x-forwarded-for",b"198.51.100.2")]))[0]==429
+        assert (await request(guard,"/api/teams",client=b))[0]==200
+        assert (await request(guard,"/static/private.json",client=b))[0]==403
+    asyncio.run(run())
+
+
+def test_prediction_schema_rejects_extra_properties_and_unbounded_fields():
+    from app import PredictionRequest, UCLTournamentRequest
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
+        PredictionRequest(home_team="Arsenal",away_team="Chelsea",is_admin=True)
+    with pytest.raises(ValidationError):
+        PredictionRequest(home_team="a"*151,away_team="Chelsea")
+    with pytest.raises(ValidationError):
+        UCLTournamentRequest(clubs=["a"*151,"B","C","D"])

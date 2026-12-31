@@ -154,7 +154,7 @@ function exportTactical(){
     const s=r.scenarios.find(x=>x.id===tacticalState.scenario);
     const lines=[["competition","data_as_of","home","away","neutral","scenario","home_goals","away_goals","probability"]];
     s.matrix.forEach((values,h)=>values.forEach((p,a)=>lines.push([r.competition,r.data_as_of,r.home.name,r.away.name,r.neutral,s.id,h,a,p])));
-    const csv=lines.map(line=>line.map(x=>'"'+String(x).replaceAll('"','""')+'"').join(",")).join("\r\n");
+    const csv=lines.map(line=>line.map(csvCell).join(",")).join("\r\n");
     const url=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"})),a=node("a");a.href=url;a.download="footbot_tactical_"+r.competition+"_"+s.id+".csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 document.addEventListener("DOMContentLoaded",()=>{

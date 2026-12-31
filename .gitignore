@@ -5,9 +5,23 @@ __pycache__/
 .pytest_cache/
 *.py[cod]
 *.egg-info/
-/.env
-/.env.*
+# Ignore accidental nested credential files as well as root .env.local.
+.env
+.env.*
 !/.env.example
+.ssh/
+.aws/
+*.pem
+*.key
+*.p12
+*.pfx
+*.tfstate
+*.tfstate.*
+credentials.json
+secrets.json
+.npmrc
+id_rsa
+id_ed25519
 /.github/modernize/
 /archive/
 /data/raw/

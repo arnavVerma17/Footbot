@@ -35,11 +35,12 @@ def run_smoke():
         port=shutdown.servers[0].sockets[0].getsockname()[1]
         opener=build_opener(ProxyHandler({}))
 
-        def call(name,path,*,body=None,params=None,expected=200,validate=None,raw=False):
+        def call(name,path,*,body=None,params=None,expected=200,validate=None,raw=False,extra_headers=None):
             query="?"+urlencode(params) if params else ""
             data=json.dumps(body).encode() if body is not None else None
-            request=Request(f"http://127.0.0.1:{port}{path}{query}",data=data,
-                            headers={"Content-Type":"application/json"} if data else {})
+            headers={"Content-Type":"application/json"} if data else {}
+            headers.update(extra_headers or {})
+            request=Request(f"http://127.0.0.1:{port}{path}{query}",data=data,headers=headers)
             status=None
             try:
                 try:
@@ -96,6 +97,13 @@ def run_smoke():
             call("private read denied "+path,path,expected=403)
         for path in ("/api/live/sync","/api/live/predict","/api/fixtures/import"):
             call("private write denied "+path,path,body={},expected=403)
+        call("unlisted admin denied","/admin",expected=403)
+        call("unlisted static denied","/static/.env.local",expected=403)
+        call("cross-site API denied","/api/overview",extra_headers={"Sec-Fetch-Site":"cross-site"},expected=403)
+        call("unsupported body format denied","/api/predict",body={},extra_headers={"Content-Type":"text/plain"},expected=415)
+        call("oversized advertised body denied","/api/predict",body={},extra_headers={"Content-Length":"17000"},expected=413)
+        call("oversized query denied","/api/teams",params={"league":"x"*2_100},expected=414)
+        call("unexpected request property denied","/api/predict",body={"home_team":"Arsenal","away_team":"Chelsea","is_admin":True},expected=422)
     finally:
         if shutdown is not None:
             shutdown.should_exit=True
