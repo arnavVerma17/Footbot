@@ -34,7 +34,7 @@
     td.colSpan = count;
     tr.append(td); body.replaceChildren(tr);
   };
-  if (!data || data.schema !== 1 || !data.seasons.length) {
+  if (!data || data.schema !== 2 || !data.seasons.length) {
     text("load-status", "Archive unavailable. Rebuild the verified static bundle.");
     return;
   }
@@ -130,6 +130,60 @@
     else if (meetings.length > 8) $("meetings").append(node("p", `Showing the eight most recent of ${meetings.length} meetings.`, "muted"));
   }
 
+  function initPrediction() {
+    const model = data.prediction, engine = window.FOOTBOT_PREDICT;
+    if (!model || !engine || model.snapshot_sha256 !== data.snapshot_sha256 || model.data_as_of !== data.data_as_of) {
+      throw new Error("Prediction unavailable. Reload the verified bundle.");
+    }
+    const pct = value => `${(100 * value).toFixed(1)}%`;
+    const report = model.report;
+    text("pred-model-description", `${model.label} · ${report.train_matches.toLocaleString("en-US")} training matches (${report.training_seasons.join(" to ")}); ${report.validation.matches} validation matches (${report.validation_season}). Snapshot: ${date(model.data_as_of)}.`);
+    text("pred-accuracy", pct(report.test.accuracy));
+    text("pred-baseline-acc", `Frequency baseline: ${pct(report.baseline_test.accuracy)}`);
+    text("pred-logloss", report.test.log_loss.toFixed(3));
+    text("pred-baseline-loss", `Frequency baseline: ${report.baseline_test.log_loss.toFixed(3)}`);
+    text("pred-test-matches", report.test.matches);
+    text("pred-test-period", report.test_seasons.join(" & "));
+    for (const id of ["pred-home", "pred-away"]) setOptions(id, data.clubs.map(club => [club, club]));
+    $("pred-home").value = data.clubs.includes("Real Madrid") ? "Real Madrid" : data.clubs[0];
+    $("pred-away").value = data.clubs.includes("Liverpool") ? "Liverpool" : data.clubs[1];
+
+    const showError = message => {
+      text("pred-error", message); $("pred-error").hidden = false; $("pred-result").hidden = true;
+    };
+    const context = (target, name) => {
+      const info = model.teams[name];
+      $(target).replaceChildren(node("strong", name), node("span", `${Math.round(info.elo)} Elo · ${info.recent_matches} recent archived matches`),
+        node("span", `${info.games} total · Last seen ${date(info.last_seen)}`));
+    };
+    const render = () => {
+      const home = $("pred-home").value, away = $("pred-away").value;
+      if (home === away) { showError("Choose two different clubs to run the model."); return; }
+      try {
+        const p = engine.predict(model, home, away, $("pred-neutral").checked), shown = engine.wholePercent(p);
+        const labels = [home + " win", "Draw", away + " win"];
+        text("pred-home-label", labels[0]); text("pred-away-label", labels[2]);
+        ["home", "draw", "away"].forEach((side,i) => {
+          text(`pred-${side}-p`, `${shown[i]}%`);
+          $(`pred-${side}-meter`).value = shown[i];
+        });
+        const max = Math.max(...p), favored = p.indexOf(max);
+        const tied = p.filter(value => Math.abs(value-max)<1e-10).length>1;
+        text("pred-favored", tied ? "Model has no single most likely outcome." : `Most likely outcome: ${labels[favored]} · ${shown[favored]}%`);
+        context("pred-home-context", home); context("pred-away-context", away);
+        const thin = [home,away].filter(club => model.teams[club].games < 8 ||
+          Date.parse(model.data_as_of)-Date.parse(model.teams[club].last_seen)>365*86400000);
+        text("pred-staleness", thin.length ? `Limited or older archive history for ${thin.join(" and ")}; interpret probabilities cautiously.` : `All club states are frozen as of ${date(model.data_as_of)}. No squad, transfer or injury updates.`);
+        $("pred-error").hidden = true; $("pred-result").hidden = false;
+      } catch { showError("Prediction unavailable. Reload the verified bundle."); }
+    };
+    ["pred-home", "pred-away", "pred-neutral"].forEach(id => $(id).addEventListener("change", render));
+    $("pred-swap").addEventListener("click", () => {
+      const h = $("pred-home").value; $("pred-home").value = $("pred-away").value; $("pred-away").value = h; render();
+    });
+    $("pred-lab").hidden = false; render();
+  }
+
   function init() {
     text("count-seasons", data.seasons.length); text("count-matches", data.match_count.toLocaleString("en-US"));
     text("count-clubs", data.clubs.length); text("data-as-of", date(data.data_as_of));
@@ -153,6 +207,7 @@
     $("next-page").addEventListener("click",() => {page++;renderMatches();});
     $("club-a").addEventListener("change",renderComparison); $("club-b").addEventListener("change",renderComparison);
     renderSeason(); renderComparison();
+    try { initPrediction(); } catch { text("pred-error", "Prediction unavailable. Reload the verified bundle."); $("pred-error").hidden = false; }
     $("load-status").hidden = true; $("dashboard").hidden = false;
   }
   try { init(); } catch { text("load-status","Archive rendering failed. Rebuild or reload the static bundle."); }

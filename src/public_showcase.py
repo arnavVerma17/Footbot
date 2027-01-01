@@ -1,6 +1,6 @@
-"""Build an offline, CC0-only static Footbot showcase without ML artifacts.
+"""Build an offline, CC0-only static Footbot archive and prediction lab.
 
-The output is an explicit five-file allowlist. It contains neither a backend
+The output is an explicit six-file allowlist. It contains neither a backend
 nor a live-provider client and must be reviewed before public deployment.
 """
 import argparse
@@ -11,10 +11,11 @@ from pathlib import Path
 
 from src.ucl.data import load_snapshot
 from src.ucl.history import season_view
+from src.ucl.public_prediction import public_model
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / "web" / "showcase"
-ASSETS = ("index.html", "style.css", "app.js")
+ASSETS = ("index.html", "style.css", "prediction.js", "app.js")
 OUTPUT_FILES = frozenset((*ASSETS, "archive.js", "build-manifest.json"))
 MATCH_KEYS = ("date", "stage", "group", "home", "away", "home_goals", "away_goals", "final_score", "penalties", "extra_time")
 TABLE_KEYS = ("club", "country", "group", "rank", "played", "wins", "draws", "losses", "gf", "ga", "gd", "points")
@@ -38,9 +39,12 @@ def archive_payload():
                         "matches": [selected(m, MATCH_KEYS) for m in view["matches"]],
                         "performance": [selected(m, TABLE_KEYS) for m in view["performance"]]})
     winners = Counter(item["summary"]["champion"] for item in seasons)
-    return {"schema": 1, "source": "openfootball/champions-league", "license": "CC0-1.0",
+    model = public_model()
+    if model["snapshot_sha256"] != digest or set(model["teams"]) != set(clubs):
+        raise ValueError("Prediction inputs must match the verified archive.")
+    return {"schema": 2, "source": "openfootball/champions-league", "license": "CC0-1.0",
             "scope": manifest["scope"], "snapshot_sha256": digest, "data_as_of": rows[-1]["date"],
-            "match_count": len(rows), "clubs": sorted(clubs), "seasons": seasons,
+            "match_count": len(rows), "clubs": sorted(clubs), "seasons": seasons, "prediction": model,
             "titles": [{"club": name, "titles": count} for name, count in
                        sorted(winners.items(), key=lambda item: (-item[1], item[0]))]}
 
@@ -57,15 +61,17 @@ def _expected_bundle():
     payload = payload.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     assets = {name: (TEMPLATE / name).read_bytes() for name in ASSETS}
     assets["archive.js"] = ("window.FOOTBOT_ARCHIVE=" + payload + ";\n").encode("ascii")
-    manifest = {"scope": "Static historical UCL showcase; no predictions, provider access or private data",
+    manifest = {"scope": "Static historical UCL archive and CC0-trained browser prediction; no backend, live provider access or private data",
                 "source": data["source"], "license": data["license"], "snapshot_sha256": data["snapshot_sha256"],
+                "model_version": data["prediction"]["version"],
                 "files": {name: {"bytes": len(body), "sha256": digest(body)} for name, body in sorted(assets.items())}}
     assets["build-manifest.json"] = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
     if set(assets) != OUTPUT_FILES:
         raise ValueError("Unexpected showcase assets.")
     return assets, {"ready": True, "files": len(assets), "bytes": sum(map(len, assets.values())),
                     "matches": data["match_count"], "clubs": len(data["clubs"]), "seasons": len(data["seasons"]),
-                    "data_as_of": data["data_as_of"], "scope": manifest["scope"]}
+                    "data_as_of": data["data_as_of"], "model_version": manifest["model_version"],
+                    "model_report": data["prediction"]["report"], "scope": manifest["scope"]}
 
 
 def build(output):
@@ -102,7 +108,7 @@ def verify(output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT / "public-showcase")
-    parser.add_argument("--verify-only", action="store_true", help="Compare an existing five-file bundle to the exact verified-source build.")
+    parser.add_argument("--verify-only", action="store_true", help="Compare an existing six-file bundle to the exact verified-source build.")
     args = parser.parse_args()
     try:
         result = verify(args.output) if args.verify_only else build(args.output)

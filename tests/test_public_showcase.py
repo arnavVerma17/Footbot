@@ -39,7 +39,10 @@ def test_public_showcase_build_is_deterministic_and_allowlisted(tmp_path):
     content = (first / 'archive.js').read_text(encoding='ascii')
     data = json.loads(content.removeprefix('window.FOOTBOT_ARCHIVE=').removesuffix(';\n'))
     assert data['match_count'] == 1497
-    assert set(data) == {'schema','source','license','scope','snapshot_sha256','data_as_of','match_count','clubs','seasons','titles'}
+    assert set(data) == {'schema','source','license','scope','snapshot_sha256','data_as_of','match_count','clubs','seasons','titles','prediction'}
+    assert data['schema'] == 2
+    assert data['prediction']['snapshot_sha256'] == data['snapshot_sha256']
+    assert manifest['model_version'] == data['prediction']['version']
     with pytest.raises(ValueError):
         build(first)
 
@@ -67,7 +70,8 @@ def test_public_showcase_browser_contract(tmp_path):
     js = (tmp_path / 'app.js').read_text(encoding='utf-8')
     assert "connect-src 'none'" in html and "script-src 'self'" in html
     assert 'src="app.js"' in html and 'src="archive.js"' in html
-    assert 'No live scores or predictive model is served here' in html
+    assert 'Browser-only prediction, no live scores or provider data' in html
+    assert 'src="prediction.js"' in html and 'id="pred-neutral"' in html and 'id="prediction-title"' in html
     assert 'innerHTML' not in js and 'fetch(' not in js and 'XMLHttpRequest' not in js
     assert 'textContent' in js
 
@@ -85,6 +89,7 @@ def test_pages_workflow_is_manual_and_only_uploads_the_verified_bundle():
     assert 'head_sha="$GITHUB_SHA"' in steps[0]['run'] and 'status=success' in steps[0]['run']
     assert steps[0]['if'] == '${{ inputs.publish }}'
     assert '--verify-only --output "$RUNNER_TEMP/footbot-pages"' in steps[5]['run']
+    assert 'node --check "$RUNNER_TEMP/footbot-pages/prediction.js"' in steps[5]['run']
     upload = steps[-1]
     assert upload['if'] == '${{ inputs.publish }}'
     assert upload['with']['path'] == '${{ runner.temp }}/footbot-pages'

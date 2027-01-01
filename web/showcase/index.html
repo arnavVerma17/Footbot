@@ -5,21 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'">
-  <title>Footbot | European archive</title>
+  <title>Footbot | Champions League prediction lab</title>
   <link rel="stylesheet" href="style.css">
   <script src="archive.js" defer></script>
+  <script src="prediction.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header class="topbar">
     <a class="brand" href="#main"><span class="brand-mark" aria-hidden="true"><i></i></span><span>Foot<span class="accent">bot</span><small>European archive</small></span></a>
-    <nav aria-label="Main navigation"><a href="#season">Season</a><a href="#results">Results</a><a href="#compare">Compare</a><a href="#champions">Champions</a></nav>
+    <nav aria-label="Main navigation"><a href="#predict">Predict</a><a href="#season">Season</a><a href="#results">Results</a><a href="#compare">Compare</a><a href="#champions">Champions</a></nav>
     <a class="source-link" href="https://github.com/arnavVerma17/Footbot">Source code <span aria-hidden="true">↗</span></a>
   </header>
   <main id="main" class="shell">
     <div class="hero-heading">
-      <div><p class="eyebrow"><span class="dot" aria-hidden="true"></span> Historical archive</p><h1>Champions League.</h1><p class="subtitle">Explore completed seasons, results and club records from the open football archive.</p></div>
+      <div><p class="eyebrow"><span class="dot" aria-hidden="true"></span> European football lab</p><h1>Champions League.</h1><p class="subtitle">Simulate a matchup with a trained model, compare clubs and explore completed seasons.</p></div>
       <div class="field season-control"><label for="season-select">Season</label><select id="season-select" disabled></select></div>
     </div>
     <noscript><p class="notice">Enable JavaScript to explore the static archive. No external connection is required.</p></noscript>
@@ -30,6 +31,38 @@
         <div class="metric"><span>Matches in archive</span><strong id="count-matches">—</strong></div>
         <div class="metric"><span>Clubs</span><strong id="count-clubs">—</strong></div>
         <div class="metric"><span>Snapshot through</span><strong class="date" id="data-as-of">—</strong></div>
+      </section>
+
+      <section id="predict" class="panel prediction-panel" aria-labelledby="prediction-title">
+        <div class="panel-heading"><div><h2 id="prediction-title">Match prediction</h2><p class="muted">Hypothetical 90-minute outcomes based on archived form and ratings, not live team news.</p></div></div>
+        <p id="pred-error" class="notice" role="status" hidden></p>
+        <div id="pred-lab" hidden>
+          <div class="prediction-controls">
+            <div class="field"><label for="pred-home">Home club</label><select id="pred-home"></select></div>
+            <button class="swap-button" id="pred-swap" type="button" aria-label="Swap home and away clubs">⇄</button>
+            <div class="field"><label for="pred-away">Away club</label><select id="pred-away"></select></div>
+            <label class="venue-control"><input id="pred-neutral" type="checkbox"> Neutral venue</label>
+          </div>
+          <div id="pred-result" aria-live="polite">
+            <div class="prediction-outcomes">
+              <div class="outcome outcome-home"><span id="pred-home-label">Home win</span><strong id="pred-home-p">—</strong><meter id="pred-home-meter" aria-label="Home win probability" min="0" max="100" value="0"></meter></div>
+              <div class="outcome outcome-draw"><span>Draw</span><strong id="pred-draw-p">—</strong><meter id="pred-draw-meter" aria-label="Draw probability" min="0" max="100" value="0"></meter></div>
+              <div class="outcome outcome-away"><span id="pred-away-label">Away win</span><strong id="pred-away-p">—</strong><meter id="pred-away-meter" aria-label="Away win probability" min="0" max="100" value="0"></meter></div>
+            </div>
+            <p id="pred-favored" class="prediction-verdict"></p>
+            <div class="prediction-context"><div id="pred-home-context"></div><div id="pred-away-context"></div></div>
+            <p id="pred-staleness" class="muted"></p>
+          </div>
+          <details class="model-evidence"><summary>Model evaluation &amp; limitations</summary>
+            <p id="pred-model-description" class="muted"></p>
+            <div class="benchmark-grid">
+              <div><span>Historical test accuracy</span><strong id="pred-accuracy">—</strong><small id="pred-baseline-acc">—</small></div>
+              <div><span>Historical test log loss ↓</span><strong id="pred-logloss">—</strong><small id="pred-baseline-loss">—</small></div>
+              <div><span>Held-out matches</span><strong id="pred-test-matches">—</strong><small id="pred-test-period">—</small></div>
+            </div>
+            <p class="fineprint">Weights selected using chronological validation log loss. Neutral venue probabilities average both club orientations so swapping clubs leaves each club's chance unchanged. Test matches are retrospective, and earlier results update the club state before subsequent fixtures. Predictions use the last archived club state; this is not measured live accuracy or a qualification forecast.</p>
+          </details>
+        </div>
       </section>
 
       <section id="season" class="season-grid" aria-label="Selected season">
@@ -58,7 +91,7 @@
 
       <section id="champions" class="panel table-panel" aria-labelledby="champions-title"><div class="panel-heading"><div><h2 id="champions-title">Champions by season</h2><p class="muted">Main tournament history covered by this snapshot.</p></div></div><div class="table-scroll" tabindex="0" aria-label="Champions by season table"><table><thead><tr><th scope="col">Season</th><th scope="col">Champion</th><th scope="col">Final opponent</th><th scope="col">Final score</th></tr></thead><tbody id="champions-body"></tbody></table></div></section>
     </div>
-    <footer><div><strong>Footbot</strong><p>Historical showcase only. No live scores or predictive model is served here.</p></div><div><a href="https://github.com/openfootball/champions-league">Data: OpenFootball (CC0-1.0)</a><p>Main tournament; qualifying rounds excluded. Unofficial project.</p></div></footer>
+    <footer><div><strong>Footbot</strong><p>Historical research demo. Browser-only prediction, no live scores or provider data.</p></div><div><a href="https://github.com/openfootball/champions-league">Data: OpenFootball (CC0-1.0)</a><p>Main tournament; qualifying rounds excluded. Unofficial project.</p></div></footer>
   </main>
 </body>
 </html>

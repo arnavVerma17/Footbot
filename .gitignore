@@ -33,6 +33,7 @@ id_ed25519
 /models/
 /logs/
 /public-showcase/
+/public-showcase-phase26/
 *.log
 *.joblib
 *.pkl
