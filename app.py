@@ -66,7 +66,7 @@ async def lifespan(application):
 app = FastAPI(
     title="Football Match Prediction API",
     description="Historical-data machine learning and statistical goal-estimation engine",
-    version="1.19.0",
+    version="1.19.3",
     docs_url=None, redoc_url=None,  # local-only OpenAPI JSON; no external Swagger scripts
     lifespan=lifespan
 )

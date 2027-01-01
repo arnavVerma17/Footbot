@@ -1,5 +1,6 @@
 """Historical tournament views; no domestic model or official ranking claim."""
 from collections import defaultdict
+from src.ucl.data import load_snapshot
 from src.ucl.model import resources, forecast
 from src.ucl.rankings import build_rankings
 from src.fixtures.store import FixtureStore
@@ -43,7 +44,10 @@ def overview(store=None, *, historical_only=False):
 
 
 def season_view(season):
-    rows,_,codes,_,_,_=resources()
+    # Historical standings and results come entirely from the verified archive.
+    # Loading prediction artifacts here makes a read-only season view needlessly
+    # depend on trained models and their benchmark fingerprints.
+    rows,_,_,codes=load_snapshot()
     matches=[m for m in rows if m["season"]==season]
     if not matches:
         raise ValueError("Unknown Champions League season")

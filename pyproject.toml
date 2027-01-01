@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools==84.1.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "football-prediction-engine"
-version = "1.19.0"
+version = "1.19.3"
 description = "European football pre-match probability prediction engine"
 requires-python = ">=3.12,<3.13"
 dynamic = ["dependencies"]

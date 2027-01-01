@@ -1,0 +1,3 @@
+# Test tools are intentionally excluded from the historical demo image.
+-r requirements.txt
+pytest==9.0.3

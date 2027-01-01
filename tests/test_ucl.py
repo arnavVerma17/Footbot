@@ -6,6 +6,7 @@ from fastapi import HTTPException
 
 from src.ucl.data import load_snapshot
 from src.ucl.model import forecast, replay, resources
+from src.ucl import service as ucl_service
 from src.ucl.service import season_view, overview
 from src.fixtures.store import clean_fixture, SOURCE_CSV
 from src.fixtures.service import eligibility
@@ -33,6 +34,19 @@ def test_stage_formats():
     assert old['grouped'] and len({r['group'] for r in old['performance']}) == 8
     assert all(r['played'] == 6 for r in old['performance'])
     assert not season_view('2023-24')['grouped']
+
+
+def test_season_api_does_not_load_prediction_artifacts(monkeypatch):
+    def unavailable():
+        raise AssertionError('Historical season view must not load prediction artifacts')
+
+    monkeypatch.setattr(ucl_service, 'resources', unavailable)
+    view = get_ucl_season('2025-26')
+    assert view['summary']['champion'] == 'Paris Saint-Germain'
+    assert len(view['performance']) == 36
+    with pytest.raises(HTTPException) as exc:
+        get_ucl_season('1999-00')
+    assert exc.value.status_code == 422
 
 
 def test_same_date_features_precede_all_results():

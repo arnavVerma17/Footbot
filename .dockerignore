@@ -3,6 +3,7 @@
 !Dockerfile
 !.dockerignore
 !requirements.txt
+!requirements-bootstrap.txt
 !app.py
 !config.yaml
 !src/

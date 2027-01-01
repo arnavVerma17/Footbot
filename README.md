@@ -4,7 +4,7 @@
 
 Footbot estimates pre-match home-win, draw, and away-win probabilities using chronological match histories. It combines model benchmarking, interactive analytics, tournament simulation, and a prospective prediction ledger in a local FastAPI web application.
 
-**Current version:** 1.19.0 (Phase 19 security release candidate) · **Python:** 3.12 · **Status:** Historical research demo; local live data requires a provider token and validated coverage.
+**Current source candidate:** 1.19.3 (Phase 22 source-release preparation) · **Python:** 3.12 · **Status:** Historical research demo; local live data requires a provider token and validated coverage. A fresh vulnerability review remains outstanding; source publication and public hosting are separate decisions.
 
 ## What it can do
 
@@ -39,13 +39,18 @@ Python, pandas, NumPy, SciPy, scikit-learn, XGBoost, Joblib, FastAPI, Uvicorn, S
 
 The public repository includes source code and the attributed CC0 Champions League snapshots. It deliberately excludes domestic raw data, derived features, trained models, local databases, and API credentials. A fresh clone requires authorized historical input files and model generation.
 
+### Check the source without private artifacts
+
+After installing `requirements-dev.txt`, the source-only release command described in [source release](docs/SOURCE_RELEASE.md) checks a temporary copy containing only allowed Git candidates. It runs a synthetic/CC0-archive test subset without using private datasets, private models or a provider token. The full pytest suite and the prepared Docker build still require authorized local historical artifacts. Run the inventory-only mode first (`python -m src.source_release --inventory-only`). The owner's successful offline validation reported 68 passing source-only tests, with all five targeted Git safety checks passing. The included GitHub Actions workflow is prepared for source-only checks, not a hosted deployment; it has not yet run remotely.
+
 ### Windows PowerShell
 
 ```powershell
 git clone https://github.com/arnavVerma17/Footbot.git
 cd Footbot
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install --upgrade -r requirements-bootstrap.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 
 # Place authorized domestic CSVs in data/raw first (see Data and limitations).
 # Recreate domestic datasets, models, and monitoring reports.
@@ -140,11 +145,11 @@ Remove-Item Env:FOOTBOT_MODE
 The Dockerfile is a **prepared-artifact** build, not a fresh-clone training service. First generate the historical dataset and Phase 1–6/UCL artifacts using the setup instructions. With Docker Desktop running, build and preview **locally**:
 
 ```powershell
-docker build -t footbot:1.19.0 .
-docker run --rm --read-only --tmpfs /tmp -p 127.0.0.1:8000:8000 footbot:1.19.0
+docker build --pull -t footbot:1.19.3 .
+docker run --rm --name footbot-preview --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges=true -p 127.0.0.1:8000:8000 footbot:1.19.3
 ```
 
-The image runs as a non-root user in demo mode with a readiness health check. `.dockerignore` uses a narrow allowlist for historical source and specific prepared artifacts, excluding live databases, `.env.local`, Git metadata and raw domestic CSVs. A fresh clone must regenerate the excluded artifacts **before** the build. Do not push the built image, historical derived datasets, or a hosted service until the relevant data redistribution rights and hosting resource limits have been verified. The container uses port 8000 by default, with `PORT` or `FOOTBOT_PORT` supported in demo mode. No hosted deployment is performed by these commands.
+The image runs as a non-root user in demo mode with a readiness health check. `.dockerignore` uses a narrow allowlist for historical source and specific prepared artifacts, excluding live databases, `.env.local`, Git metadata, raw domestic CSVs and development requirements. The image installs runtime-only packages and removes build packaging tools from the serving filesystem; use `requirements-dev.txt` for local tests. A fresh clone must regenerate the excluded artifacts **before** the build. Do not push the built image, historical derived datasets, or a hosted service until the relevant data redistribution rights, hosting resource limits and vulnerability findings have been reviewed. See [the dependency audit](docs/DEPENDENCY_AUDIT.md). The container uses port 8000 by default, with `PORT` or `FOOTBOT_PORT` supported in demo mode. No hosted deployment is performed by these commands.
 
 ### Phase 17: release candidate
 
@@ -202,7 +207,8 @@ flowchart LR
 | `src/fixtures/`, `src/live/` | Provider ingestion, snapshot and prediction ledgers |
 | `app.py`, `web/` | FastAPI and browser dashboard |
 | `tests/` | Regression, model, validation and API tests |
-| [docs/MILESTONES.md](docs/MILESTONES.md) | Detailed Phase 1-19 research and reproducibility notes |
+| [docs/MILESTONES.md](docs/MILESTONES.md) | Detailed Phase 1-22 research and reproducibility notes |
+| [docs/SOURCE_RELEASE.md](docs/SOURCE_RELEASE.md) | Source-only publication scope and validation gates |
 
 ## Data and limitations
 
@@ -214,4 +220,4 @@ flowchart LR
 
 ## Roadmap
 
-Next: complete the [release checklist](docs/RELEASE_CHECKLIST.md), verify provider access for all six competitions, validate the prepared Docker build and browser experience, and clarify data-use rights. Collect sufficient independently settled prospective forecasts before changing the models or claiming live performance. Source-code publication is separate from a hosted demo; neither is performed by the release checks.
+Next: finish the [source-release preparation](docs/SOURCE_RELEASE.md) by reviewing the allowed files, committing locally, confirming token rotation and obtaining explicit approval before publication. The offline source-only test gate passed; remote CI remains unverified. Separately, complete the [hosting release checklist](docs/RELEASE_CHECKLIST.md), verify provider access for all six competitions, validate the prepared Docker build and browser experience, and clarify data-use rights. Collect sufficient independently settled prospective forecasts before changing the models or claiming live performance. Neither source-code publication nor hosted deployment is performed by the release checks.
