@@ -149,6 +149,8 @@
       text("pred-baseline-acc", `Frequency baseline: ${pct(baseline.accuracy)}`);
       text("pred-logloss", test.log_loss.toFixed(3));
       text("pred-baseline-loss", `Frequency baseline: ${baseline.log_loss.toFixed(3)}`);
+      text("pred-brier", test.brier_score.toFixed(3));
+      text("pred-baseline-brier", `Frequency baseline: ${baseline.brier_score.toFixed(3)}`);
       text("pred-test-matches", test.matches);
       text("pred-test-period", report.test_seasons.join(" & "));
     };
@@ -160,6 +162,61 @@
       const info = model.teams[name];
       $(target).replaceChildren(node("strong", name), node("span", `${Math.round(info.elo)} Elo · ${info.recent_matches} recent archived matches`),
         node("span", `${info.games} total · Last seen ${date(info.last_seen)}`));
+    };
+    const pp = value => `${Math.abs(value*100)<.05 ? "0.0" : (value*100).toFixed(1)} pp`;
+    const driverLabels = ["Elo strength", "Venue", "Recent points", "Recent goal difference", "Archive experience"];
+    const renderExplanation = (home, away, neutral, decisive, p, labels, favored, tied) => {
+      const select = $("pred-explain-outcome");
+      select.querySelector('option[value="1"]').disabled = decisive;
+      if (decisive && select.value === "1") select.value = "favorite";
+      const selected = select.value === "favorite" ? favored : Number(select.value);
+      const explanation = engine.explain(model, home, away, neutral, decisive);
+      text("pred-reference", pct(explanation.reference[selected]));
+      text("pred-explained-probability", pct(explanation.probabilities[selected]));
+      const sorted = [...p].sort((a,b) => b-a);
+      text("pred-margin", pp(sorted[0]-sorted[1]));
+      text("pred-explain-note", `Showing ${labels[selected]}.${tied && select.value === "favorite" ? " Top outcomes are tied; select either outcome to inspect its explanation." : ""} ${decisive ? "Conditional winner-only probabilities." : "Three-outcome probabilities."}`);
+      const drivers = explanation.contributions.map((item, i) => ({label:driverLabels[i], value:item.values[selected]}))
+        .sort((a,b) => Math.abs(b.value)-Math.abs(a.value));
+      const max = Math.max(.001, ...drivers.map(item => Math.abs(item.value)));
+      $("pred-drivers").replaceChildren(...drivers.map(item => {
+        const entry = node("div",undefined,"driver-row");
+        const value = item.value, direction = Math.abs(value)<.0005 ? "flat" : value>0 ? "positive" : "negative";
+        const magnitude = node("meter",undefined,`driver-meter ${direction}`);
+        magnitude.min = 0; magnitude.max = max; magnitude.value = Math.abs(value);
+        magnitude.setAttribute("aria-hidden","true");
+        entry.append(node("span",item.label),magnitude,node("strong",`${direction === "positive" ? "+" : ""}${pp(value)}`,direction));
+        return entry;
+      }));
+      const bins = decisive ? model.report.decisive_reliability : model.report.reliability;
+      const bin = bins.find(b => b.low<=p[favored] && (p[favored]<b.high || b.high===1 && p[favored]===1));
+      text("pred-reliability-value", bin?.matches ? pct(bin.accuracy) : "—");
+      text("pred-reliability", bin?.matches ? `Top-outcome band ${Math.round(bin.low*100)}–${Math.round(bin.high*100)}%: ${bin.matches} held-out matches; mean predicted ${pct(bin.mean_probability)}.${bin.matches<30 ? " Small sample; interpret cautiously." : ""}` : "No held-out matches in this probability band; reliability is unavailable.");
+    };
+    const renderMatchup = (home, away) => {
+      const comparison = (name, side) => {
+        const info = model.teams[name], card = node("article",undefined,`team-insight ${side}`);
+        const form = node("div",undefined,"form-strip");
+        form.setAttribute("aria-label","Recent regulation results, oldest first");
+        for (const result of info.recent_form) {
+          const chip = node("span",result,`form-${result.toLowerCase()}`);
+          chip.title = {W:"Win",D:"Draw",L:"Loss"}[result]; form.append(chip);
+        }
+        if (!info.recent_form.length) form.append(node("span","No archived form","muted"));
+        const metric = (label, value) => {
+          const entry = node("div",undefined,"team-metric"); entry.append(node("span",label),node("strong",value)); return entry;
+        };
+        card.append(node("h4",name),node("p",`Last ${info.recent_matches} results · oldest to newest`,"fineprint"),form,
+          metric("Elo rating",Math.round(info.elo)),metric("Smoothed points / game",info.points_per_game.toFixed(2)),
+          metric("Smoothed goal difference / game",`${info.goal_difference>0 ? "+" : ""}${info.goal_difference.toFixed(2)}`),metric("Archived matches",info.games));
+        return card;
+      };
+      $("pred-team-comparison").replaceChildren(comparison(home,"home"),comparison(away,"away"));
+      const h2h = engine.meetings(model,home,away);
+      text("pred-h2h-summary", h2h.played ? `${h2h.played} archived meetings · Last played ${date(h2h.lastSeen)} · Goals ${h2h.homeGoals}–${h2h.awayGoals} (home selection first)` : "No recorded meetings between these clubs in this competition archive.");
+      $("pred-h2h").replaceChildren(...(h2h.played ? [[`${home} wins`,h2h.homeWins],["Draws",h2h.draws],[`${away} wins`,h2h.awayWins]].map(([label,count]) => {
+        const entry = node("div"); entry.append(node("span",label),node("strong",count)); return entry;
+      }) : []));
     };
     const render = () => {
       renderEvidence();
@@ -183,6 +240,8 @@
         const tied = p.filter(value => Math.abs(value-max)<1e-10).length>1;
         text("pred-favored", tied ? "Model has no single most likely outcome." : `${decisive ? "Conditional favorite" : "Most likely outcome"}: ${labels[favored]} · ${shown[favored]}%`);
         context("pred-home-context", home); context("pred-away-context", away);
+        renderExplanation(home, away, $("pred-neutral").checked, decisive, p, labels, favored, tied);
+        renderMatchup(home, away);
         const thin = [home,away].filter(club => model.teams[club].games < 8 ||
           Date.parse(model.data_as_of)-Date.parse(model.teams[club].last_seen)>365*86400000);
         text("pred-staleness", thin.length ? `Limited or older archive history for ${thin.join(" and ")}; interpret probabilities cautiously.` : `All club states are frozen as of ${date(model.data_as_of)}. No squad, transfer or injury updates.`);
@@ -202,7 +261,7 @@
       $("pred-away").value = clubs.includes(pair[1]) ? pair[1] : clubs.find(c => c !== $("pred-home").value);
       render();
     };
-    ["pred-home", "pred-away", "pred-neutral", "pred-mode"].forEach(id => $(id).addEventListener("change", render));
+    ["pred-home", "pred-away", "pred-neutral", "pred-mode", "pred-explain-outcome"].forEach(id => $(id).addEventListener("change", render));
     $("pred-competition").addEventListener("change", changeCompetition);
     $("pred-swap").addEventListener("click", () => {
       const h = $("pred-home").value; $("pred-home").value = $("pred-away").value; $("pred-away").value = h; render();

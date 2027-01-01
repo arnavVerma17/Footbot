@@ -75,6 +75,9 @@ def test_public_showcase_browser_contract(tmp_path):
     assert 'src="prediction.js"' in html and 'id="pred-neutral"' in html and 'id="prediction-title"' in html
     assert 'id="pred-competition"' in html and 'id="pred-mode"' in html and 'id="pred-draw-card"' in html
     assert 'engine.winnerOnly(standard)' in js and 'pred-draw-card").hidden = decisive' in js
+    for identifier in ('pred-explain-outcome','pred-drivers','pred-reference','pred-reliability','pred-team-comparison','pred-h2h','pred-brier'):
+        assert f'id="{identifier}"' in html
+    assert 'engine.explain(model' in js and 'engine.meetings(model' in js
     assert 'innerHTML' not in js and 'fetch(' not in js and 'XMLHttpRequest' not in js
     assert 'textContent' in js
 

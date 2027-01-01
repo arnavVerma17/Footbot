@@ -20,8 +20,8 @@
   </header>
   <main id="main" class="shell">
     <div class="hero-heading">
-      <div><p class="eyebrow"><span class="dot" aria-hidden="true"></span> European football lab</p><h1>Champions League.</h1><p class="subtitle">Simulate a matchup with a trained model, compare clubs and explore completed seasons.</p></div>
-      <div class="field season-control"><label for="season-select">Season</label><select id="season-select" disabled></select></div>
+      <div><p class="eyebrow"><span class="dot" aria-hidden="true"></span> European football lab</p><h1>Match intelligence.</h1><p class="subtitle">Predict match outcomes across six competitions, explain model decisions and explore Champions League history.</p></div>
+      <div class="field season-control"><label for="season-select">UCL archive season</label><select id="season-select" disabled></select></div>
     </div>
     <noscript><p class="notice">Enable JavaScript to explore the static archive. No external connection is required.</p></noscript>
     <p id="load-status" class="notice" role="status">Loading verified archive…</p>
@@ -57,6 +57,21 @@
             <p id="pred-mode-note" class="fineprint" hidden></p>
             <div class="prediction-context"><div id="pred-home-context"></div><div id="pred-away-context"></div></div>
             <p id="pred-staleness" class="muted"></p>
+            <section class="insight-section" aria-labelledby="why-title">
+              <div class="insight-heading"><div><h3 id="why-title">Why this prediction?</h3><p class="muted">The model's actual feature effects, measured against equally matched clubs at a neutral venue.</p></div><div class="field explain-control"><label for="pred-explain-outcome">Explain outcome</label><select id="pred-explain-outcome"><option value="favorite">Most likely outcome</option><option value="0">Home win</option><option value="1">Draw</option><option value="2">Away win</option></select></div></div>
+              <div class="explain-summary"><div><span>Reference probability</span><strong id="pred-reference">-</strong></div><div><span>Predicted probability</span><strong id="pred-explained-probability">-</strong></div><div><span>Top-two probability gap</span><strong id="pred-margin">-</strong></div></div>
+              <p id="pred-explain-note" class="muted"></p>
+              <div id="pred-drivers" class="driver-list"></div>
+              <p class="fineprint">Effects are exact Shapley contributions (percentage points): reference + all effects = predicted probability before display rounding. Positive effects raise the selected outcome's chance; negative effects lower it. This explains the model, not causation. The neutral-reference calculation includes the venue averaging policy.</p>
+              <div class="reliability-card"><div><h3>Historical reliability</h3><p id="pred-reliability" class="muted"></p></div><div><strong id="pred-reliability-value">-</strong><span>Observed accuracy</span></div></div>
+              <p class="fineprint">Based on the most likely outcome's probability band in the held-out test. This is historical group performance, not a confidence interval or a guarantee for this match.</p>
+            </section>
+            <section class="insight-section" aria-labelledby="matchup-title">
+              <h3 id="matchup-title">Matchup intelligence</h3>
+              <p class="muted">Archived regulation-time form and ratings for this competition.</p>
+              <div id="pred-team-comparison" class="team-comparison"></div>
+              <div class="h2h-card"><h3>Head-to-head</h3><p id="pred-h2h-summary" class="muted"></p><div id="pred-h2h" class="h2h-grid"></div><p class="fineprint">Historical comparison only; head-to-head is not a direct input to this model.</p></div>
+            </section>
           </div>
           <details class="model-evidence"><summary>Model evaluation &amp; limitations</summary>
             <p id="pred-model-description" class="muted"></p>
@@ -65,6 +80,7 @@
               <div><span>Historical test accuracy</span><strong id="pred-accuracy">—</strong><small id="pred-baseline-acc">—</small></div>
               <div><span>Historical test log loss ↓</span><strong id="pred-logloss">—</strong><small id="pred-baseline-loss">—</small></div>
               <div><span>Held-out matches</span><strong id="pred-test-matches">—</strong><small id="pred-test-period">—</small></div>
+              <div><span>Historical Brier score ↓</span><strong id="pred-brier">-</strong><small id="pred-baseline-brier">-</small></div>
             </div>
             <p class="fineprint">Weights selected using chronological validation log loss. Neutral venue probabilities average both club orientations so swapping clubs leaves each club's chance unchanged. Test matches are retrospective, and earlier results update the club state before subsequent fixtures. Predictions use the last archived club state; this is not measured live accuracy or a qualification forecast.</p>
           </details>

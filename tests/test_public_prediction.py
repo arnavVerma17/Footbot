@@ -2,12 +2,15 @@ import json
 import math
 import shutil
 import subprocess
+from collections import Counter
+from itertools import permutations
 from pathlib import Path
 
 import pytest
 
 from src.ucl.data import load_snapshot
-from src.ucl.public_prediction import CLASSES, fit, forecast, public_model, replay, winner_only
+from src.ucl.public_prediction import (CLASSES, features, fit, forecast, head_to_head, predict_probabilities,
+                                       public_model, reliability, replay, winner_only)
 from src.public_domestic import domestic_models, LEAGUES, load_league, parse_snapshot, ROOT
 
 
@@ -161,3 +164,120 @@ def test_domestic_javascript_parity_all_pairings():
             assert p == pytest.approx(forecast(model,h,a,n), abs=1e-12)
             assert w == pytest.approx(winner_only(p), abs=1e-12)
             assert rounded[1] == 0 and sum(rounded) == 100
+
+
+def test_reliability_bins_include_boundaries_and_empty_samples():
+    samples = [('test', (.4,), 0), ('test', (.5,), 1), ('test', (1.,), 0)]
+    bins = reliability(samples, lambda x: [x[0], (1-x[0])/2, (1-x[0])/2])
+    assert sum(b['matches'] for b in bins) == 3
+    assert bins[0]['matches'] == 0 and bins[0]['accuracy'] is None and bins[0]['mean_probability'] is None
+    assert bins[1]['matches'] == 1 and bins[1]['accuracy'] == 1
+    assert bins[2]['matches'] == 1 and bins[2]['accuracy'] == 0
+    assert bins[-1]['matches'] == 1 and bins[-1]['mean_probability'] == 1
+
+
+def test_all_models_form_head_to_head_and_held_out_reliability():
+    sources = [(public_model(), load_snapshot()[0])]
+    sources += [(item['model'], load_league(code)[0]) for code, item in domestic_models().items()]
+    for model, rows in sources:
+        report = model['report']
+        pairs = model['head_to_head']
+        assert pairs == head_to_head(list(reversed(rows)))
+        assert sum(pair['a_wins']+pair['draws']+pair['b_wins'] for group in pairs.values() for pair in group.values()) == len(rows)
+        assert sum(pair['a_goals']+pair['b_goals'] for group in pairs.values() for pair in group.values()) == sum(m['home_goals']+m['away_goals'] for m in rows)
+        games = Counter()
+        last = {}
+        for m in rows:
+            for team, opponent, gf, ga in [(m['home'],m['away'],m['home_goals'],m['away_goals']), (m['away'],m['home'],m['away_goals'],m['home_goals'])]:
+                a,b = sorted((team,opponent))
+                pair = pairs[a][b]
+                assert pair['last_seen'] >= m['date']
+                games[team] += 1
+                last.setdefault(team, []).append('W' if gf>ga else 'D' if gf==ga else 'L')
+        for name, team in model['teams'].items():
+            assert team['recent_form'] == last[name][-8:]
+            assert team['recent_matches'] == len(team['recent_form']) and team['games'] == games[name]
+        examples,_ = replay(rows)
+        test = [item for item in examples if item[0] in report['test_seasons']]
+        pred = lambda x: predict_probabilities(model['weights'], model['columns'], x)
+        for key, split, predictor, metrics_key in [('reliability', test, pred, 'test'), ('decisive_reliability', [item for item in test if item[2]!=1], lambda x: winner_only(pred(x)), 'decisive_test')]:
+            bins = report[key]
+            assert bins == reliability(split,predictor)
+            assert sum(b['matches'] for b in bins) == report[metrics_key]['matches']
+            assert sum(b['correct'] for b in bins) / len(split) == pytest.approx(report[metrics_key]['accuracy'])
+            for b in bins:
+                if b['matches']:
+                    assert b['low'] <= b['mean_probability'] <= b['high']
+                    assert b['accuracy'] == b['correct']/b['matches']
+                else:
+                    assert b['accuracy'] is None and b['mean_probability'] is None
+
+
+def test_exact_probability_explanations_and_head_to_head_browser_parity():
+    node = shutil.which('node')
+    if not node:
+        pytest.skip('Node.js required for cross-language explanation parity')
+    models = {'ucl':public_model(), **{code:item['model'] for code,item in domestic_models().items()}}
+    cases = []
+    for code,model in models.items():
+        a,b = sorted(model['teams'], key=lambda t: model['teams'][t]['elo'])[-2:]
+        first, group = next(iter(model['head_to_head'].items()))
+        second = next(iter(group))
+        for h,g in [(a,b),(b,a),(first,second),(second,first)]:
+            for neutral in (False,True):
+                for decisive in (False,True):
+                    cases.append([code,h,g,neutral,decisive])
+    script = """
+    const engine=require(process.argv[1]);
+    const {models,cases}=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+    const output=cases.map(([code,h,a,n,d]) => ({expl:engine.explain(models[code],h,a,n,d),h2h:engine.meetings(models[code],h,a)}));
+    console.log(JSON.stringify(output));
+    """
+    path = Path(__file__).resolve().parents[1] / 'web/showcase/prediction.js'
+    output = subprocess.run([node,'-e',script,str(path)], input=json.dumps({'models':models,'cases':cases}),
+                            capture_output=True, text=True, encoding='utf-8', check=True, timeout=30)
+    for (code,h,a,n,d), result in zip(cases,json.loads(output.stdout),strict=True):
+        model = models[code]
+        x = features(model['teams'][h], model['teams'][a], n)
+        # Independent oracle: average marginal contributions over all 5!
+        # orderings, not the JavaScript coalition/subset-weight formula.
+        def evaluate(values):
+            p = predict_probabilities(model['weights'], model['columns'], values)
+            return winner_only(p) if d else p
+        base = evaluate([1.,0.,0.,0.,0.,0.])
+        target = evaluate(x)
+        expected = [[0.,0.,0.] for _ in range(5)]
+        for order in permutations(range(5)):
+            current = [1.,0.,0.,0.,0.,0.]
+            prev = base
+            for j in order:
+                current[j+1] = x[j+1]
+                after = evaluate(current)
+                for k in range(3):
+                    expected[j][k] += (after[k]-prev[k])/120
+                prev = after
+        expl = result['expl']
+        assert expl['reference'] == pytest.approx(base,abs=1e-12)
+        assert expl['probabilities'] == pytest.approx(target,abs=1e-12)
+        for j,item in enumerate(expl['contributions']):
+            assert item['feature'] == model['features'][j+1]
+            assert item['values'] == pytest.approx(expected[j],abs=1e-12)
+            assert sum(item['values']) == pytest.approx(0,abs=1e-12)
+            if n and j==1 or j+1 not in model['columns']:
+                assert item['values'] == pytest.approx([0,0,0],abs=1e-12)
+        for k in range(3):
+            assert base[k]+sum(item['values'][k] for item in expl['contributions']) == pytest.approx(target[k],abs=1e-12)
+        if d:
+            assert all(item['values'][1]==0 for item in expl['contributions'])
+        first,second = sorted((h,a))
+        pair = model['head_to_head'].get(first,{}).get(second)
+        h2h = result['h2h']
+        if pair:
+            assert h2h['homeWins'] == pair['a_wins' if h==first else 'b_wins']
+            assert h2h['awayWins'] == pair['b_wins' if h==first else 'a_wins']
+            assert h2h['homeGoals'] == pair['a_goals' if h==first else 'b_goals']
+            assert h2h['awayGoals'] == pair['b_goals' if h==first else 'a_goals']
+            assert h2h['draws'] == pair['draws']
+            assert h2h['played'] == h2h['homeWins']+h2h['draws']+h2h['awayWins']
+        else:
+            assert h2h['played'] == 0 and h2h['lastSeen'] is None

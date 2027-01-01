@@ -40,7 +40,8 @@ class State:
         return {"elo": self.elo.get(team, 1500.0), "games": self.games.get(team, 0),
                 "recent_matches": n, "points_per_game": (sum(3 * (g > a) + (g == a) for g, a in recent) + 4.2) / (n + 3),
                 "goal_difference": sum(g - a for g, a in recent) / (n + 3),
-                "last_seen": self.last_seen.get(team)}
+                "last_seen": self.last_seen.get(team),
+                "recent_form": ["W" if g > a else "D" if g == a else "L" for g, a in recent]}
 
     def update(self, m):
         h, a = m["home"], m["away"]
@@ -145,6 +146,51 @@ def decisive_metrics(examples, predict):
     return metrics([item for item in examples if item[2] != 1], lambda x: winner_only(predict(x)))
 
 
+RELIABILITY_EDGES = (0.0, .4, .5, .6, .7, .8, .9, 1.0)
+
+
+def reliability(examples, predict):
+    """Top-label reliability on the untouched chronological test partition.
+
+    Empty bins report null means rather than fictitious accuracy. The last
+    interval includes exactly 1.0; other intervals exclude their right edge.
+    """
+    bins = [{"low": low, "high": high, "matches": 0, "correct": 0,
+             "sum_probability": 0.0} for low, high in zip(RELIABILITY_EDGES[:-1], RELIABILITY_EDGES[1:])]
+    for _, x, y in examples:
+        p = predict(x)
+        choice = max(range(3), key=p.__getitem__)
+        confidence = p[choice]
+        bucket = next(b for b in bins if b["low"] <= confidence < b["high"] or b["high"] == confidence == 1.0)
+        bucket["matches"] += 1
+        bucket["correct"] += int(choice == y)
+        bucket["sum_probability"] += confidence
+    for bucket in bins:
+        count = bucket["matches"]
+        total = bucket.pop("sum_probability")
+        bucket["mean_probability"] = total / count if count else None
+        bucket["accuracy"] = bucket["correct"] / count if count else None
+    return bins
+
+
+def head_to_head(rows):
+    """Compact regulation-time records, keyed by sorted club names.
+
+    Descriptive only: these aggregates are never fed into the classifier.
+    """
+    pairs = {}
+    for m in rows:
+        a, b = sorted((m["home"], m["away"]))
+        gf, ga = (m["home_goals"], m["away_goals"]) if m["home"] == a else (m["away_goals"], m["home_goals"])
+        pair = pairs.setdefault(a, {}).setdefault(b, {"a_wins": 0, "draws": 0, "b_wins": 0,
+                                                    "a_goals": 0, "b_goals": 0, "last_seen": m["date"]})
+        pair["a_wins" if gf > ga else "b_wins" if gf < ga else "draws"] += 1
+        pair["a_goals"] += gf
+        pair["b_goals"] += ga
+        pair["last_seen"] = max(pair["last_seen"], m["date"])
+    return pairs
+
+
 def forecast(model, home, away, neutral=False):
     teams = model["teams"]
     if home == away or home not in teams or away not in teams or type(neutral) is not bool:
@@ -176,11 +222,14 @@ def train_model(rows, clubs, snapshot_sha, validation_season, version):
               "baseline_test": metrics(test, lambda _: prior),
               "decisive_test": decisive_metrics(test, selected),
               "decisive_baseline_test": decisive_metrics(test, lambda _: prior),
+              "reliability": reliability(test, selected),
+              "decisive_reliability": reliability([item for item in test if item[2] != 1], lambda x: winner_only(selected(x))),
               "candidate_validation": [{"label": name, **score} for score, name, _, _ in fitted]}
     return {"version": version, "label": label, "snapshot_sha256": snapshot_sha,
             "data_as_of": rows[-1]["date"], "classes": list(CLASSES), "features": list(FEATURES),
             "columns": list(columns), "weights": weights, "report": report,
-            "teams": {name: state.context(name) for name in sorted(clubs)}}
+            "teams": {name: state.context(name) for name in sorted(clubs)},
+            "head_to_head": head_to_head(rows)}
 
 
 @lru_cache(maxsize=2)
