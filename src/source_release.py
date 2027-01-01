@@ -22,7 +22,7 @@ from src.release_check import git_safety, _blocked_path, SECRET_FILE_LIMIT
 ROOT_FILES = {
     ".dockerignore", ".env.example", ".gitattributes", ".gitignore", "Dockerfile",
     "README.md", "app.py", "config.yaml", "pyproject.toml", "requirements.txt",
-    "requirements-bootstrap.txt", "requirements-dev.txt", "run_pipeline.py", "start_footbot.cmd",
+    "requirements-bootstrap.txt", "requirements-dev.txt", "requirements-public.txt", "run_pipeline.py", "start_footbot.cmd",
 }
 UCL_FILES = {f"{year}-{(year+1)%100:02d}.txt" for year in range(2015, 2026)} | {"manifest.json"}
 SOURCE_TESTS = (
@@ -31,7 +31,7 @@ SOURCE_TESTS = (
     "tests/test_security_audit.py::test_sql_query_structure_is_static",
     "tests/test_security_audit.py::test_secret_path_policy", "tests/test_web_contract.py", "tests/test_verify_container.py",
     "tests/test_source_release.py",
-    "tests/test_public_showcase.py", "tests/test_public_prediction.py",
+    "tests/test_public_showcase.py", "tests/test_public_prediction.py", "tests/test_public_api.py", "tests/test_public_runtime.py",
     "tests/test_pipeline.py::test_expected_score", "tests/test_pipeline.py::test_poisson_pmf",
     "tests/test_pipeline.py::test_poisson_probabilities", "tests/test_pipeline.py::test_calculate_elo_dataframe",
     "tests/test_backtest.py::test_expanding_windows_do_not_overlap",

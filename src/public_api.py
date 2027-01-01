@@ -1,0 +1,245 @@
+"""Stateless historical-only FastAPI service, independent of the private app.
+
+Local:  python -m src.public_api
+Hosted: python -m src.public_api --hosted   (explicit Render mode only)
+No database, provider access, .env loading, joblib, private artifacts or workers.
+"""
+import argparse
+import json
+import math
+import os
+import re
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from urllib.parse import parse_qsl
+
+from fastapi import FastAPI, HTTPException, Request
+from starlette.responses import JSONResponse, Response
+
+from src.public_guard import ASSET_PATHS, PublicGuard
+from src.public_insights import explanation, meetings
+from src.public_showcase import OUTPUT_FILES, _expected_bundle
+
+API_VERSION = "1.0.0"
+SCOPE = "Archived research only; not live fixtures, current team form, or qualification forecasts."
+MEDIA = {"index.html":"text/html", "style.css":"text/css", "app.js":"text/javascript",
+         "prediction.js":"text/javascript", "archive.js":"text/javascript", "build-manifest.json":"application/json"}
+
+
+@dataclass(frozen=True)
+class Launch:
+    host: str
+    port: int
+    hosts: frozenset[bytes]
+    origins: frozenset[bytes]
+    hosted: bool
+
+
+def launch_config(hosted=False, env=None):
+    env = os.environ if env is None else env
+    # Refuse a mistaken provider credential injection or configured private worker.
+    # Do not print the input, and never load an ignored .env file.
+    if env.get("FOOTBALL_DATA_TOKEN", "").strip() or env.get("FOOTBOT_PIPELINE_ENABLED", "").strip().lower() not in ("", "false", "0"):
+        raise ValueError("Historical service does not accept provider tokens or live pipeline settings.")
+    if not hosted:
+        return Launch("127.0.0.1", 8014, frozenset({b"127.0.0.1:8014", b"localhost:8014"}),
+                      frozenset({b"http://127.0.0.1:8014", b"http://localhost:8014"}), False)
+    hostname = env.get("RENDER_EXTERNAL_HOSTNAME", "")
+    if env.get("RENDER") != "true" or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.onrender\.com", hostname):
+        raise ValueError("Hosted mode requires the exact Render external hostname.")
+    raw_port = env.get("PORT", "")
+    if not re.fullmatch(r"[0-9]{1,5}", raw_port) or not 1024 <= int(raw_port) <= 65535 or int(raw_port) in (18012,18013,19099):
+        raise ValueError("Hosted mode requires a valid non-reserved PORT.")
+    return Launch("0.0.0.0", int(raw_port), frozenset({hostname.encode("ascii")}),
+                  frozenset({("https://"+hostname).encode("ascii")}), True)
+
+
+@dataclass(frozen=True)
+class Resources:
+    assets: dict
+    models: dict
+    seasons: dict
+    archive_summary: dict
+    checks: tuple[str, ...]
+
+
+def load_resources():
+    """Train only from hash-verified public data, once before serving traffic."""
+    assets, _ = _expected_bundle()
+    prefix = b"window.FOOTBOT_ARCHIVE="
+    raw = assets["archive.js"]
+    if set(assets) != OUTPUT_FILES or not raw.startswith(prefix) or not raw.endswith(b";\n"):
+        raise ValueError("Invalid public bundle")
+    data = json.loads(raw[len(prefix):-2])
+    if data["schema"] != 2 or data["license"] != "CC0-1.0":
+        raise ValueError("Invalid public archive scope")
+    models = {"ucl":{"label":"Champions League", "source":data["source"], "license":data["license"],
+                      "matches":data["match_count"], "model":data["prediction"]}, **data["domestic_predictions"]}
+    if set(models) != {"ucl","en","es","de","it","fr"}:
+        raise ValueError("Expected six competitions")
+    checks = ["verified CC0 archive and six-file static bundle"]
+    for code, item in models.items():
+        if item["license"] != "CC0-1.0":
+            raise ValueError("Unapproved model license")
+        model = item["model"]
+        home, away = list(model["teams"])[:2]
+        for neutral in (False,True):
+            for decisive in (False,True):
+                result = explanation(model, home, away, neutral, decisive)
+                p = result["probabilities"]
+                if len(p)!=3 or any(not math.isfinite(v) or not 0<=v<=1 for v in p) or not math.isclose(sum(p),1,abs_tol=1e-12):
+                    raise ValueError("Invalid public inference result")
+                for k in range(3):
+                    reconstructed = result["reference"][k]+sum(i["values"][k] for i in result["contributions"])
+                    if not math.isclose(reconstructed,p[k],abs_tol=1e-12):
+                        raise ValueError("Public explanation failed additive check")
+        checks.append(f"{code}: three-way and conditional inference plus explanation")
+    return Resources(assets, models, {s["season"]:s for s in data["seasons"]},
+                     {"seasons":len(data["seasons"]), "matches":data["match_count"], "clubs":len(data["clubs"]),
+                      "data_as_of":data["data_as_of"], "titles":data["titles"]}, tuple(checks))
+
+
+def query(request, required=(), optional=()):
+    """Reject repeated, unexpected or malformed query fields, never echo values."""
+    try:
+        raw = request.scope.get("query_string", b"").decode("ascii")
+        if re.search(r"%(?![0-9a-fA-F]{2})", raw):
+            raise ValueError("Invalid escape")
+        pairs = parse_qsl(raw, keep_blank_values=True, strict_parsing=True, encoding="utf-8", errors="strict", max_num_fields=6)
+        result = dict(pairs)
+        if len(result)!=len(pairs) or not set(required)<=set(result)<=set(required)|set(optional):
+            raise ValueError("Invalid keys")
+        if any(not v or len(v)>128 or any(ord(ch)<32 or ord(ch)==127 for ch in v) for v in result.values()):
+            raise ValueError("Invalid values")
+        return result
+    except (ValueError, UnicodeError):
+        raise HTTPException(422, "Invalid or unexpected query parameters.") from None
+
+
+def create_app(config=None):
+    config = launch_config() if config is None else config
+
+    @asynccontextmanager
+    async def lifespan(app):
+        app.state.resources = load_resources()
+        try:
+            yield
+        finally:
+            app.state.resources = None
+
+    app = FastAPI(title="Footbot historical public API", version=API_VERSION, lifespan=lifespan,
+                  docs_url=None, redoc_url=None, openapi_url=None, debug=False, redirect_slashes=False)
+    app.state.resources = None
+
+    def resources():
+        if app.state.resources is None:
+            raise HTTPException(503, "Historical resources are not ready.")
+        return app.state.resources
+
+    def get_model(code):
+        item = resources().models.get(code)
+        if item is None:
+            raise HTTPException(422, "Unknown competition.")
+        return item
+
+    def team(model, name):
+        result = model["teams"].get(name)
+        if result is None:
+            raise HTTPException(422, "Unknown archived club for this competition.")
+        return result
+
+    @app.api_route("/healthz", methods=["GET","HEAD"])
+    async def health():
+        return {"healthy":True, "service":"footbot-public", "version":API_VERSION}
+
+    @app.api_route("/readyz", methods=["GET","HEAD"])
+    async def ready():
+        state = app.state.resources
+        if state is None:
+            return JSONResponse({"ready":False}, status_code=503)
+        return {"ready":True, "version":API_VERSION, "mode":"historical", "checks":list(state.checks), "live":False}
+
+    @app.get("/api/public/status")
+    async def status(request: Request):
+        query(request)
+        return {"version":API_VERSION, "ready":True, "mode":"historical", "live":False,
+                "live_reason":"Live provider integration is disabled in this public service.", "scope":SCOPE,
+                "archive":resources().archive_summary}
+
+    @app.get("/api/public/competitions")
+    async def competitions(request: Request):
+        query(request)
+        return {"competitions":[{"code":code, "label":item["label"], "source":item["source"], "license":item["license"],
+                                  "matches":item["matches"], "data_as_of":item["model"]["data_as_of"],
+                                  "clubs":list(item["model"]["teams"])} for code,item in resources().models.items()]}
+
+    @app.get("/api/public/model")
+    async def model_report(request: Request):
+        params = query(request, required=("competition",))
+        item = get_model(params["competition"])
+        model = item["model"]
+        return {"competition":params["competition"], "label":item["label"], "model":model["label"], "version":model["version"],
+                "snapshot_sha256":model["snapshot_sha256"], "data_as_of":model["data_as_of"], "report":model["report"], "scope":SCOPE}
+
+    @app.get("/api/public/team")
+    async def team_profile(request: Request):
+        p = query(request, required=("competition","club"))
+        item = get_model(p["competition"])
+        model = item["model"]
+        return {"competition":p["competition"],"club":p["club"],"data_as_of":model["data_as_of"],"context":team(model,p["club"]),"scope":SCOPE}
+
+    @app.get("/api/public/predict")
+    async def match(request: Request):
+        p = query(request, required=("competition","home","away"),optional=("neutral","mode"))
+        item = get_model(p["competition"])
+        model = item["model"]
+        home, away, venue, mode = p["home"], p["away"], p.get("neutral","false"), p.get("mode","standard")
+        if home == away or venue not in ("true","false") or mode not in ("standard","decisive"):
+            raise HTTPException(422, "Choose distinct archived clubs and a valid venue and prediction mode.")
+        h, a = team(model,home), team(model,away)
+        result = explanation(model,home,away,venue=="true",mode=="decisive")
+        return {"competition":p["competition"], "home":home, "away":away, "neutral":venue=="true", "mode":mode,
+                "model_version":model["version"], "data_as_of":model["data_as_of"], "snapshot_sha256":model["snapshot_sha256"],
+                "classes":model["classes"], **result, "home_context":h, "away_context":a, "head_to_head":meetings(model,home,away),
+                "scope":SCOPE, "conditional_note":"Conditional on a decisive 90-minute result, not extra time or penalties." if mode=="decisive" else None}
+
+    @app.get("/api/public/season")
+    async def season(request: Request):
+        p = query(request, required=("season",))
+        result = resources().seasons.get(p["season"])
+        if result is None:
+            raise HTTPException(422, "Unknown archived Champions League season.")
+        return result
+
+    # Only the exact generated files; no StaticFiles directory or arbitrary path.
+    def asset_endpoint(name):
+        async def asset():
+            return Response(resources().assets[name], media_type=MEDIA[name])
+        return asset
+
+    for path, name in ASSET_PATHS.items():
+        app.add_api_route(path, asset_endpoint(name), methods=["GET","HEAD"], include_in_schema=False)
+    return PublicGuard(app, hosts=config.hosts, origins=config.origins, hosted=config.hosted)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--hosted", action="store_true", help="Explicit historical-only Render listener.")
+    parser.add_argument("--check", action="store_true", help="Build and check public resources without listening.")
+    args = parser.parse_args()
+    try:
+        config = launch_config(args.hosted)
+        if args.check:
+            state = load_resources()
+            print(json.dumps({"ready":True,"service":"footbot-public","version":API_VERSION,"mode":"historical","live":False,
+                              "checks":list(state.checks),"files":len(state.assets),"bytes":sum(map(len,state.assets.values()))},indent=2))
+            return
+    except (ValueError, OSError, KeyError, RuntimeError):
+        parser.exit(1, "Public service preflight failed. Review configuration and verified public inputs.\n")
+    import uvicorn
+    uvicorn.run(create_app(config), host=config.host, port=config.port, workers=1, proxy_headers=False,
+                access_log=False, server_header=False, ws="none", limit_concurrency=16, timeout_keep_alive=5)
+
+
+if __name__ == "__main__":
+    main()

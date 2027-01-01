@@ -1,5 +1,7 @@
 # Footbot v1.19.3 release checklist
 
+**Phase 29 public service gate is separate:** see [PUBLIC_BACKEND.md](PUBLIC_BACKEND.md) for the historical-only runtime package, public API, local preflight, prospective hosting plan and live-provider exclusions. The prepared-artifact gates below still govern the private app. Do not deploy the private `app.py` or its Docker image as the new public service.
+
 Phase 23 successfully published the source at `875ad20` and passed the GitHub Actions source check. Phase 27 deployed the six-competition [CC0-only static prediction showcase](PUBLIC_SHOWCASE.md) and Phase 28 prepares explainable predictions and matchup analytics. These prepared-artifact and full backend hosting gates are still required before exposing the private prediction server. Static hosting does not remediate its remaining vulnerabilities. Phase 29 targets backend hosting readiness; Phase 30 is the conditional full-stack deployment target.
 
 Phase 22 is **source-only release preparation**, not an announced public deployment. See [source release](SOURCE_RELEASE.md) for the separate source inventory, isolated tests and publication approval gates. Run the following hosting/prepared-artifact commands from the project directory in PowerShell, using the existing Python 3.12 virtual environment and authorized prepared historical artifacts. See [dependency audit](DEPENDENCY_AUDIT.md) for the baseline scan, fixes and unresolved findings.

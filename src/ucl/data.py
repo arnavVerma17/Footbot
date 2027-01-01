@@ -5,8 +5,11 @@ import json
 import re
 from datetime import date
 from functools import lru_cache
+from pathlib import Path
 
-from src.settings import UCL_RAW
+# The public history loader needs only the reviewed archive, not the private
+# dashboard's YAML configuration or prepared-artifact paths.
+UCL_RAW = Path(__file__).resolve().parents[2] / "data" / "ucl" / "raw"
 
 # Explicit aliases for known naming changes in the source, not fuzzy matches.
 ALIASES = {
@@ -119,6 +122,10 @@ def parse_season(text,season):
 @lru_cache(maxsize=2)
 def _load_snapshot(version):
     manifest=json.loads((UCL_RAW/"manifest.json").read_text(encoding="utf8"))
+    expected = [(f"{y}-{(y+1)%100:02d}", f"{y}-{(y+1)%100:02d}.txt") for y in range(2015,2026)]
+    if (manifest.get("source") != "openfootball/champions-league" or manifest.get("license") != "CC0-1.0"
+            or [(item.get("season"),item.get("file")) for item in manifest.get("files", [])] != expected):
+        raise ValueError("UCL manifest contains unexpected source or season paths")
     all_rows=[]
     sha=hashlib.sha256()
     for item in manifest["files"]:

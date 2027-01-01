@@ -2,7 +2,11 @@
 
 A Python machine-learning project for pre-match probabilities across the Premier League, La Liga, Serie A, Bundesliga, and Ligue 1. The local historical dataset contains **18,011 matches from August 2015 to May 2025**. This project is an analytics experiment, not a live score or betting system.
 
-## Current milestone: Phase 28 - Explainable match intelligence (local candidate)
+## Current milestone: Phase 29 - Historical public FastAPI service (local candidate)
+
+The owner selected a historical-only public backend first. Phase 29 prepares a minimal, read-only API running the six CC0 public models with server-calculated feature effects, team context, head-to-head, reliability, UCL history and the same frontend assets. The exact runtime package excludes the private app, prepared models, provider/ledger and scheduler; runtime launch, path and method allowlists, rate/budget checks and startup validation are separate from the private backend. See [public backend](PUBLIC_BACKEND.md). Live integration is intentionally blocked until the intended domain and data permissions are verified. Phase 30 targets browser/server integration and conditional deployment with exact-commit CI, fresh dependency checks and owner approval.
+
+## Phase 28 - Explainable match intelligence (local committed)
 
 The public six-competition prediction lab now adds exact browser-calculated Shapley probability effects for all five model factors, outcome-specific explanations in both prediction modes, a top-two probability gap, held-out reliability bands with observed sample counts, Brier score, archived recent W/D/L and smoothed strength comparison, and head-to-head aggregates for both domestic and UCL matchups. These are explanations of the existing models, not live evidence, confidence intervals or causal findings. The existing six-file static bundle and CC0 data boundary are preserved. See [Phase 28](PUBLIC_SHOWCASE.md#phase-28--explainable-match-intelligence-local-candidate). The full FastAPI backend remains local; Phase 29 targets permitted data, security and hosting readiness, then Phase 30 targets conditional full-stack deployment.
 
@@ -404,4 +408,4 @@ The generated artifacts are local files and are excluded by `.gitignore`; regene
 
 ## Next milestone
 
-Complete Phase 28 source-only validation and local browser checks; review, commit and push the source before manually dispatching the Pages workflow. Phase 29 must resolve or safely replace the private backend's unresolved hosting gates: data rights, provider-domain authorization, security/advisory rescans, runtime isolation, and prospective evaluation. Phase 30 is a target for secure full-stack integration and public deployment, not a guarantee if these gates fail.
+Complete Phase 29 isolated source validation, verified-runtime preflight and owner-started browser/HTTP checks. Phase 30 targets public frontend/API integration and deployment of the historical-only service after an isolated runtime dependency scan, exact-commit source CI and explicit host approval. Private-only functionality and live data integration remain gated by data rights, provider-domain authorization, security/advisory rescans and prospective evaluation.
