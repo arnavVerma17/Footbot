@@ -133,9 +133,12 @@
   function initPrediction() {
     let model = data.prediction;
     const engine = window.FOOTBOT_PREDICT;
-    if (!model || !engine || model.snapshot_sha256 !== data.snapshot_sha256 || model.data_as_of !== data.data_as_of) {
+    const server = document.documentElement.dataset.inference === "server";
+    const client = window.FOOTBOT_SERVER;
+    if (!model || !engine || server && !client || Boolean(model.weights) === server || model.snapshot_sha256 !== data.snapshot_sha256 || model.data_as_of !== data.data_as_of) {
       throw new Error("Prediction unavailable. Reload the verified bundle.");
     }
+    let generation = 0, pending = null, latest = null;
     const competitions = [["ucl", "Champions League"], ...Object.entries(data.domestic_predictions || {}).map(([code, item]) => [code, item.label])];
     setOptions("pred-competition", competitions);
     const pct = value => `${(100 * value).toFixed(1)}%`;
@@ -155,22 +158,22 @@
       text("pred-test-period", report.test_seasons.join(" & "));
     };
 
-    const showError = message => {
+    const showError = (message, retry = false) => {
       text("pred-error", message); $("pred-error").hidden = false; $("pred-result").hidden = true;
+      $("pred-retry").hidden = !retry;
     };
-    const context = (target, name) => {
-      const info = model.teams[name];
+    const context = (target, name, info) => {
       $(target).replaceChildren(node("strong", name), node("span", `${Math.round(info.elo)} Elo · ${info.recent_matches} recent archived matches`),
         node("span", `${info.games} total · Last seen ${date(info.last_seen)}`));
     };
     const pp = value => `${Math.abs(value*100)<.05 ? "0.0" : (value*100).toFixed(1)} pp`;
     const driverLabels = ["Elo strength", "Venue", "Recent points", "Recent goal difference", "Archive experience"];
-    const renderExplanation = (home, away, neutral, decisive, p, labels, favored, tied) => {
+    const renderExplanation = (decisive, result, labels, favored, tied) => {
+      const p = result.probabilities, explanation = result.explanation;
       const select = $("pred-explain-outcome");
       select.querySelector('option[value="1"]').disabled = decisive;
       if (decisive && select.value === "1") select.value = "favorite";
       const selected = select.value === "favorite" ? favored : Number(select.value);
-      const explanation = engine.explain(model, home, away, neutral, decisive);
       text("pred-reference", pct(explanation.reference[selected]));
       text("pred-explained-probability", pct(explanation.probabilities[selected]));
       const sorted = [...p].sort((a,b) => b-a);
@@ -188,14 +191,13 @@
         entry.append(node("span",item.label),magnitude,node("strong",`${direction === "positive" ? "+" : ""}${pp(value)}`,direction));
         return entry;
       }));
-      const bins = decisive ? model.report.decisive_reliability : model.report.reliability;
-      const bin = bins.find(b => b.low<=p[favored] && (p[favored]<b.high || b.high===1 && p[favored]===1));
+      const bin = result.reliability;
       text("pred-reliability-value", bin?.matches ? pct(bin.accuracy) : "—");
       text("pred-reliability", bin?.matches ? `Top-outcome band ${Math.round(bin.low*100)}–${Math.round(bin.high*100)}%: ${bin.matches} held-out matches; mean predicted ${pct(bin.mean_probability)}.${bin.matches<30 ? " Small sample; interpret cautiously." : ""}` : "No held-out matches in this probability band; reliability is unavailable.");
     };
-    const renderMatchup = (home, away) => {
+    const renderMatchup = (home, away, result) => {
       const comparison = (name, side) => {
-        const info = model.teams[name], card = node("article",undefined,`team-insight ${side}`);
+        const info = result.contexts[name], card = node("article",undefined,`team-insight ${side}`);
         const form = node("div",undefined,"form-strip");
         form.setAttribute("aria-label","Recent regulation results, oldest first");
         for (const result of info.recent_form) {
@@ -212,20 +214,46 @@
         return card;
       };
       $("pred-team-comparison").replaceChildren(comparison(home,"home"),comparison(away,"away"));
-      const h2h = engine.meetings(model,home,away);
+      const h2h = result.meetings;
       text("pred-h2h-summary", h2h.played ? `${h2h.played} archived meetings · Last played ${date(h2h.lastSeen)} · Goals ${h2h.homeGoals}–${h2h.awayGoals} (home selection first)` : "No recorded meetings between these clubs in this competition archive.");
       $("pred-h2h").replaceChildren(...(h2h.played ? [[`${home} wins`,h2h.homeWins],["Draws",h2h.draws],[`${away} wins`,h2h.awayWins]].map(([label,count]) => {
         const entry = node("div"); entry.append(node("span",label),node("strong",count)); return entry;
       }) : []));
     };
-    const render = () => {
+    const offlineResult = (home, away, neutral, decisive) => {
+      const standard = engine.predict(model, home, away, neutral);
+      const p = decisive ? engine.winnerOnly(standard) : standard;
+      const bins = decisive ? model.report.decisive_reliability : model.report.reliability;
+      const top = Math.max(...p);
+      return {standard, probabilities:p, explanation:engine.explain(model,home,away,neutral,decisive),
+        contexts:{[home]:model.teams[home],[away]:model.teams[away]},meetings:engine.meetings(model,home,away),
+        reliability:bins.find(b=>b.low<=top && (top<b.high || b.high===1 && top===1)) || null};
+    };
+    const render = async () => {
+      const id = ++generation;
+      if (pending) pending.abort();
+      pending = null; latest = null;
+      $("pred-retry").hidden = true;
+      $("pred-result").hidden = true;
       renderEvidence();
       const home = $("pred-home").value, away = $("pred-away").value;
+      text("pred-source", server ? "Historical API · awaiting selection" : "Browser-only inference · historical snapshot");
       if (home === away) { showError("Choose two different clubs to run the model."); return; }
+      const mode = $("pred-mode").value, neutral = $("pred-neutral").checked, decisive = mode === "decisive";
+      let timer, controller;
       try {
-        const standard = engine.predict(model, home, away, $("pred-neutral").checked);
-        const decisive = $("pred-mode").value === "decisive";
-        const p = decisive ? engine.winnerOnly(standard) : standard, shown = engine.wholePercent(p);
+        let result;
+        if (server) {
+          text("pred-source", "Historical API · calculating prediction…"); $("pred-error").hidden = true;
+          controller = new AbortController(); pending = controller;
+          timer = setTimeout(() => controller.abort(), 12000);
+          result = await client.predict({competition:$("pred-competition").value,home,away,neutral,mode},model,controller.signal);
+          if (id !== generation) return;
+          if (controller.signal.aborted) throw new Error("Prediction timed out.");
+        } else {
+          result = offlineResult(home,away,neutral,decisive);
+        }
+        const standard = result.standard, p = result.probabilities, shown = engine.wholePercent(p);
         $("pred-draw-card").hidden = decisive;
         $("pred-outcomes").classList.toggle("two-outcomes", decisive);
         $("pred-mode-note").hidden = !decisive;
@@ -239,14 +267,23 @@
         const max = Math.max(...p), favored = p.indexOf(max);
         const tied = p.filter(value => Math.abs(value-max)<1e-10).length>1;
         text("pred-favored", tied ? "Model has no single most likely outcome." : `${decisive ? "Conditional favorite" : "Most likely outcome"}: ${labels[favored]} · ${shown[favored]}%`);
-        context("pred-home-context", home); context("pred-away-context", away);
-        renderExplanation(home, away, $("pred-neutral").checked, decisive, p, labels, favored, tied);
-        renderMatchup(home, away);
-        const thin = [home,away].filter(club => model.teams[club].games < 8 ||
-          Date.parse(model.data_as_of)-Date.parse(model.teams[club].last_seen)>365*86400000);
+        context("pred-home-context", home, result.contexts[home]); context("pred-away-context", away, result.contexts[away]);
+        renderExplanation(decisive, result, labels, favored, tied);
+        renderMatchup(home, away, result);
+        const thin = [home,away].filter(club => result.contexts[club].games < 8 ||
+          Date.parse(model.data_as_of)-Date.parse(result.contexts[club].last_seen)>365*86400000);
         text("pred-staleness", thin.length ? `Limited or older archive history for ${thin.join(" and ")}; interpret probabilities cautiously.` : `All club states are frozen as of ${date(model.data_as_of)}. No squad, transfer or injury updates.`);
+        latest = {decisive,result,labels,favored,tied};
+        text("pred-source", server ? "FastAPI inference · verified historical snapshot" : "Browser-only inference · historical snapshot");
         $("pred-error").hidden = true; $("pred-result").hidden = false;
-      } catch { showError("Prediction unavailable. Reload the verified bundle."); }
+      } catch (error) {
+        if (id !== generation) return;
+        text("pred-source", server ? "Historical API · prediction unavailable" : "Browser-only inference · unavailable");
+        showError(server ? (controller?.signal.aborted ? "Prediction timed out. Please retry." : error.message || "Prediction unavailable. Please retry.") : "Prediction unavailable. Reload the verified bundle.",server);
+      } finally {
+        clearTimeout(timer);
+        if (id === generation) pending = null;
+      }
     };
     const changeCompetition = () => {
       const code = $("pred-competition").value;
@@ -261,7 +298,11 @@
       $("pred-away").value = clubs.includes(pair[1]) ? pair[1] : clubs.find(c => c !== $("pred-home").value);
       render();
     };
-    ["pred-home", "pred-away", "pred-neutral", "pred-mode", "pred-explain-outcome"].forEach(id => $(id).addEventListener("change", render));
+    ["pred-home", "pred-away", "pred-neutral", "pred-mode"].forEach(id => $(id).addEventListener("change", render));
+    $("pred-explain-outcome").addEventListener("change", () => {
+      if (latest) renderExplanation(latest.decisive,latest.result,latest.labels,latest.favored,latest.tied);
+    });
+    $("pred-retry").addEventListener("click",render);
     $("pred-competition").addEventListener("change", changeCompetition);
     $("pred-swap").addEventListener("click", () => {
       const h = $("pred-home").value; $("pred-home").value = $("pred-away").value; $("pred-away").value = h; render();

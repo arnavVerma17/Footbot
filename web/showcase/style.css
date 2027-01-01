@@ -13,6 +13,8 @@ footer{display:flex;justify-content:space-between;gap:20px;padding:22px 0 0;bord
 /* Match lab: restrained data-first layout, native meters remain accessible and
    require neither injected styles nor remote assets. */
 .prediction-panel{border-color:#394b3a;background:linear-gradient(145deg,#18231d 0%,var(--surface) 70%)}
+.inference-status{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:10px}
+.inference-status p{color:var(--accent)}.inference-status button{font-size:12px}
 .prediction-controls{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto;align-items:end;gap:12px;margin:18px 0}
 .prediction-controls select{width:100%;max-width:none;min-width:0}
 .prediction-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:18px}

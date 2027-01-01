@@ -83,7 +83,7 @@ def allowed_source_path(name):
     p = PurePosixPath(name)
     if p.is_absolute() or str(p) != name or ".." in p.parts or "\\" in name or ":" in name or _blocked_path(name):
         return False
-    if name in ROOT_FILES or name in {".github/workflows/source-ci.yml", ".github/workflows/pages-showcase.yml"}:
+    if name in ROOT_FILES or name in {".github/workflows/source-ci.yml", ".github/workflows/pages-showcase.yml", ".github/workflows/public-runtime-ci.yml"}:
         return True
     if len(p.parts) == 4 and p.parts[:3] == ("data", "ucl", "raw"):
         return p.name in UCL_FILES

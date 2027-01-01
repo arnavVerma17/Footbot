@@ -35,6 +35,7 @@
 
       <section id="predict" class="panel prediction-panel" aria-labelledby="prediction-title">
         <div class="panel-heading"><div><h2 id="prediction-title">Match prediction</h2><p class="muted">Six competition models · hypothetical 90-minute outcomes from archived form and ratings.</p></div></div>
+        <div class="inference-status"><p id="pred-source" role="status" class="fineprint">Browser-only inference · historical snapshot</p><button id="pred-retry" type="button" hidden>Retry prediction</button></div>
         <p id="pred-error" class="notice" role="status" hidden></p>
         <div id="pred-lab" hidden>
           <div class="prediction-settings">
@@ -47,7 +48,7 @@
             <div class="field"><label for="pred-away">Away club</label><select id="pred-away"></select></div>
             <label class="venue-control"><input id="pred-neutral" type="checkbox"> Neutral venue</label>
           </div>
-          <div id="pred-result" aria-live="polite">
+          <div id="pred-result" aria-live="polite" hidden>
             <div class="prediction-outcomes" id="pred-outcomes">
               <div class="outcome outcome-home"><span id="pred-home-label">Home win</span><strong id="pred-home-p">—</strong><meter id="pred-home-meter" aria-label="Home win probability" min="0" max="100" value="0"></meter></div>
               <div class="outcome outcome-draw" id="pred-draw-card"><span>Draw</span><strong id="pred-draw-p">-</strong><meter id="pred-draw-meter" aria-label="Draw probability" min="0" max="100" value="0"></meter></div>

@@ -37,6 +37,7 @@ id_ed25519
 /public-showcase-phase27*/
 /public-showcase-phase28*/
 /public-runtime-phase29*/
+/public-runtime-phase30*/
 *.log
 *.joblib
 *.pkl

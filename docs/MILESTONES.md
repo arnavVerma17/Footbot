@@ -2,9 +2,13 @@
 
 A Python machine-learning project for pre-match probabilities across the Premier League, La Liga, Serie A, Bundesliga, and Ligue 1. The local historical dataset contains **18,011 matches from August 2015 to May 2025**. This project is an analytics experiment, not a live score or betting system.
 
-## Current milestone: Phase 29 - Historical public FastAPI service (local candidate)
+## Current milestone: Phase 30 - Full-stack historical prediction lab (local release candidate)
 
-The owner selected a historical-only public backend first. Phase 29 prepares a minimal, read-only API running the six CC0 public models with server-calculated feature effects, team context, head-to-head, reliability, UCL history and the same frontend assets. The exact runtime package excludes the private app, prepared models, provider/ledger and scheduler; runtime launch, path and method allowlists, rate/budget checks and startup validation are separate from the private backend. See [public backend](PUBLIC_BACKEND.md). Live integration is intentionally blocked until the intended domain and data permissions are verified. Phase 30 targets browser/server integration and conditional deployment with exact-commit CI, fresh dependency checks and owner approval.
+The public FastAPI service now serves a distinct seven-file UI bundle with same-origin server prediction requests, validated snapshot/selection binding, server-provided probabilities, Shapley effects, team context, head-to-head and reliability. Its browser archive excludes weights, column mapping, team feature states and prediction head-to-head state. Loading, cancellation, stale-response rejection, retry and fail-closed rendering prevent showing results for the wrong selections or masking API outages. The six-file offline Pages build keeps its no-connect policy and local ML engine. CI now has a separate fresh Linux runtime build, installed-dependency advisory audit, startup check and loopback HTTP smoke gate. See [public backend](PUBLIC_BACKEND.md). The owner passed all 102 source-only tests; local browser QA verified all 12 competition/mode combinations, neutral swap, identical-team rejection, mobile layout and no observed console warnings/errors. Public hosting has not occurred; exact-commit source CI, Linux runtime audit and explicit host approval are pending.
+
+## Phase 29 - Historical public FastAPI service (local committed)
+
+The owner selected a historical-only public backend first. Phase 29 prepares a minimal, read-only API running the six CC0 public models with server-calculated feature effects, team context, head-to-head, reliability, UCL history and the same frontend assets. The exact runtime package excludes the private app, prepared models, provider/ledger and scheduler; runtime launch, path and method allowlists, rate/budget checks and startup validation are separate from the private backend. Commit `62f6580` passed the owner's 98 source-only tests, targeted Git inventory, and `/readyz` with seven startup checks and live access disabled. Live integration remains blocked until the intended domain and data permissions are verified.
 
 ## Phase 28 - Explainable match intelligence (local committed)
 
@@ -408,4 +412,4 @@ The generated artifacts are local files and are excluded by `.gitignore`; regene
 
 ## Next milestone
 
-Complete Phase 29 isolated source validation, verified-runtime preflight and owner-started browser/HTTP checks. Phase 30 targets public frontend/API integration and deployment of the historical-only service after an isolated runtime dependency scan, exact-commit source CI and explicit host approval. Private-only functionality and live data integration remain gated by data rights, provider-domain authorization, security/advisory rescans and prospective evaluation.
+Complete Phase 30 local browser/HTTP checks, source-only validation, reviewed commit and exact-commit Linux CI including the public-runtime audit. Then deploy the historical-only full-stack service with explicit owner approval and verify its HTTPS URL. Private-only functionality and live integration remain gated by data rights, provider-domain authorization, security/advisory rescans and prospective evaluation.

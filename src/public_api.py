@@ -9,6 +9,7 @@ import json
 import math
 import os
 import re
+from copy import deepcopy
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from urllib.parse import parse_qsl
@@ -18,12 +19,13 @@ from starlette.responses import JSONResponse, Response
 
 from src.public_guard import ASSET_PATHS, PublicGuard
 from src.public_insights import explanation, meetings
-from src.public_showcase import OUTPUT_FILES, _expected_bundle
+from src.public_showcase import OUTPUT_FILES, TEMPLATE, _expected_bundle, archive_script, digest
 
-API_VERSION = "1.0.0"
+API_VERSION = "1.1.0"
 SCOPE = "Archived research only; not live fixtures, current team form, or qualification forecasts."
 MEDIA = {"index.html":"text/html", "style.css":"text/css", "app.js":"text/javascript",
-         "prediction.js":"text/javascript", "archive.js":"text/javascript", "build-manifest.json":"application/json"}
+         "prediction.js":"text/javascript", "archive.js":"text/javascript", "server-prediction.js":"text/javascript",
+         "build-manifest.json":"application/json"}
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,39 @@ class Resources:
     checks: tuple[str, ...]
 
 
+def server_bundle(assets, data):
+    """Same-origin UI with no client-side fitted weights or team feature state."""
+    hosted = dict(assets)
+    html = hosted["index.html"]
+    for old, new in (
+        (b'<html lang="en">', b'<html lang="en" data-inference="server">'),
+        (b"connect-src 'none'", b"connect-src 'self'"),
+        (b'<script src="app.js" defer></script>', b'<script src="server-prediction.js" defer></script>\n  <script src="app.js" defer></script>'),
+        (b"Browser-only prediction, no live scores or provider data", b"Server-side prediction, no live scores or provider data"),
+        ("Browser-only inference · historical snapshot".encode(), "Historical API · awaiting prediction".encode()),
+        (b"Enable JavaScript to explore the static archive. No external connection is required.", b"Enable JavaScript to explore the archive and request historical predictions."),
+    ):
+        if html.count(old) != 1:
+            raise ValueError("Unexpected public HTML template")
+        html = html.replace(old, new)
+    hosted["index.html"] = html
+    catalog = deepcopy(data)
+    for model in [catalog["prediction"], *(item["model"] for item in catalog["domestic_predictions"].values())]:
+        for key in ("weights", "columns", "head_to_head"):
+            del model[key]
+        model["teams"] = dict.fromkeys(model["teams"])
+    hosted["archive.js"] = archive_script(catalog)
+    hosted["server-prediction.js"] = (TEMPLATE / "server-prediction.js").read_bytes()
+    manifest = json.loads(hosted.pop("build-manifest.json"))
+    manifest.update(scope="Historical CC0 archive and server-only predictions; no live provider or private data",
+                    inference="server", api_version=API_VERSION,
+                    files={name:{"bytes":len(blob),"sha256":digest(blob)} for name,blob in sorted(hosted.items())})
+    hosted["build-manifest.json"] = (json.dumps(manifest, indent=2)+"\n").encode("utf-8")
+    if set(hosted) != set(MEDIA) or set(hosted) != set(ASSET_PATHS.values()):
+        raise ValueError("Unexpected server bundle assets")
+    return hosted
+
+
 def load_resources():
     """Train only from hash-verified public data, once before serving traffic."""
     assets, _ = _expected_bundle()
@@ -77,7 +112,8 @@ def load_resources():
                       "matches":data["match_count"], "model":data["prediction"]}, **data["domestic_predictions"]}
     if set(models) != {"ucl","en","es","de","it","fr"}:
         raise ValueError("Expected six competitions")
-    checks = ["verified CC0 archive and six-file static bundle"]
+    assets = server_bundle(assets, data)
+    checks = ["verified CC0 archive and seven-file server UI bundle"]
     for code, item in models.items():
         if item["license"] != "CC0-1.0":
             raise ValueError("Unapproved model license")

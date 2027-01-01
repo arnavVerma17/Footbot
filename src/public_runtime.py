@@ -15,7 +15,7 @@ FILES = frozenset({
     "src/ucl/data.py", "src/ucl/history.py", "src/ucl/public_prediction.py",
     "data/ucl/raw/manifest.json", *{f"data/ucl/raw/{y}-{(y+1)%100:02d}.txt" for y in range(2015,2026)},
     *{f"data/public_domestic/{code}.json" for code in ("en","es","de","it","fr")},
-    *{f"web/showcase/{name}" for name in ("index.html","style.css","prediction.js","app.js")},
+    *{f"web/showcase/{name}" for name in ("index.html","style.css","prediction.js","app.js","server-prediction.js")},
 })
 MANIFEST = "runtime-manifest.json"
 MAX_FILE = 2 * 1024 * 1024

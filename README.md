@@ -4,7 +4,7 @@
 
 Footbot estimates pre-match home-win, draw, and away-win probabilities using chronological match histories. It combines model benchmarking, interactive analytics, tournament simulation, and a prospective prediction ledger in a local FastAPI web application.
 
-**Published source:** 1.19.3 | **Python:** 3.12 | **Status:** [Six-competition prediction lab live on GitHub Pages](https://arnavverma17.github.io/Footbot/); Phase 27 deployed, Phase 28 explainability update prepared locally. Historical research demo; local live data requires a provider token and validated coverage. A fresh backend vulnerability review remains outstanding; source publication and public hosting are separate decisions.
+**Private application:** 1.19.3 | **Python:** 3.12 | **Status:** [Six-competition prediction lab live on GitHub Pages](https://arnavverma17.github.io/Footbot/); Phase 27 deployed, Phase 30 historical full-stack release candidate prepared locally. Historical research demo; local live data requires a provider token and validated coverage. Source publication and public backend hosting are separate decisions.
 
 ## What it can do
 
@@ -37,7 +37,7 @@ Python, pandas, NumPy, SciPy, scikit-learn, XGBoost, Joblib, FastAPI, Uvicorn, S
 
 ## Run locally
 
-**Phase 29 public backend (candidate):** a separately packaged read-only FastAPI service with server-side six-competition predictions and exact feature explanations, serving the same Phase 28 static interface. It requires no private files or provider access. Follow [public backend setup](docs/PUBLIC_BACKEND.md) to verify the package and launch on `127.0.0.1:8014`; Phase 30 will connect the frontend to the API and target a gated public deployment. The existing full private application below remains separate.
+**Phase 30 public full-stack candidate:** a separately packaged read-only FastAPI service (1.1.0) with server-side six-competition predictions, exact feature explanations and matchup intelligence. Its server UI calls `/api/public/predict` and omits fitted weights/client team states; offline Pages predictions remain separate. Follow [public backend setup](docs/PUBLIC_BACKEND.md) to verify the runtime and launch on `127.0.0.1:8014`. Public Linux dependency audit, exact-commit CI, browser preview and hosting approval are required before deploying. The full private application below remains separate.
 
 The public repository includes source code and attributed CC0 Champions League snapshots. Phase 27 adds separately sourced CC0 domestic result extracts. It deliberately excludes the original restricted domestic raw data, private derived features, trained binaries, local databases, and API credentials. The full private backend requires authorized historical input files and model generation.
 

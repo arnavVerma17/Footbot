@@ -6,7 +6,7 @@ def test_source_release_accepts_only_reviewed_file_types_and_ucl_snapshots():
     for name in ("README.md", ".env.example", "requirements-bootstrap.txt", "requirements-public.txt", "src/a/b.py", "web/index.html",
                  "tests/test_source_release.py", "docs/RELEASE_CHECKLIST.md", "data/ucl/raw/2025-26.txt",
                  "data/ucl/raw/manifest.json", "data/public_domestic/en.json", "data/public_domestic/fr.json",
-                 ".github/workflows/source-ci.yml", ".github/workflows/pages-showcase.yml"):
+                 ".github/workflows/source-ci.yml", ".github/workflows/pages-showcase.yml", ".github/workflows/public-runtime-ci.yml"):
         assert allowed_source_path(name), name
     for name in (".env.local", "data/raw/E0_2425.csv", "models/x.joblib", "data/ucl/raw/unknown.txt",
                  "data/ucl/raw/extra.csv", "data/public_domestic/unknown.json", "data/public_domestic/provider.json",

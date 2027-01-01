@@ -72,6 +72,7 @@ def test_public_showcase_browser_contract(tmp_path):
     assert "connect-src 'none'" in html and "script-src 'self'" in html
     assert 'src="app.js"' in html and 'src="archive.js"' in html
     assert 'Browser-only prediction, no live scores or provider data' in html
+    assert 'data-inference="server"' not in html and 'server-prediction.js' not in html
     assert 'src="prediction.js"' in html and 'id="pred-neutral"' in html and 'id="prediction-title"' in html
     assert 'id="pred-competition"' in html and 'id="pred-mode"' in html and 'id="pred-draw-card"' in html
     assert 'engine.winnerOnly(standard)' in js and 'pred-draw-card").hidden = decisive' in js

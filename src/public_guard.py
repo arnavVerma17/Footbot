@@ -7,7 +7,7 @@ from starlette.responses import JSONResponse
 API_PATHS = frozenset({"/api/public/status", "/api/public/competitions", "/api/public/model",
                        "/api/public/team", "/api/public/predict", "/api/public/season"})
 ASSET_PATHS = {"/": "index.html", **{"/"+name: name for name in (
-    "index.html", "style.css", "app.js", "prediction.js", "archive.js", "build-manifest.json")}}
+    "index.html", "style.css", "app.js", "prediction.js", "archive.js", "server-prediction.js", "build-manifest.json")}}
 HEALTH_PATHS = frozenset({"/healthz", "/readyz"})
 GET_PATHS = frozenset(ASSET_PATHS) | API_PATHS | HEALTH_PATHS
 MAX_QUERY = 2048

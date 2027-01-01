@@ -1,6 +1,10 @@
 import asyncio
+import hashlib
 import json
+import shutil
+import subprocess
 from itertools import permutations
+from pathlib import Path
 from urllib.parse import urlencode
 
 import pytest
@@ -72,6 +76,140 @@ def test_readiness_lifespan_and_public_asset_allowlist(state,monkeypatch):
             assert {route.path for route in app.app.routes}==public_guard.GET_PATHS
         assert (await request(app,"/readyz"))[0]==503
     asyncio.run(run())
+
+
+def test_server_shell_and_archive_cannot_run_local_inference(state):
+    html=state.assets["index.html"].decode()
+    assert 'data-inference="server"' in html and "connect-src 'self'" in html
+    assert 'src="server-prediction.js"' in html and "Server-side prediction" in html
+    data=json.loads(state.assets["archive.js"][len(b"window.FOOTBOT_ARCHIVE="):-2])
+    for model in [data["prediction"],*(item["model"] for item in data["domestic_predictions"].values())]:
+        assert not {"weights","columns","head_to_head"} & set(model)
+        assert all(value is None for value in model["teams"].values())
+    manifest=json.loads(state.assets["build-manifest.json"])
+    assert manifest["inference"]=="server" and manifest["api_version"]==public_api.API_VERSION
+    assert set(manifest["files"])==set(state.assets)-{"build-manifest.json"}
+    for name,entry in manifest["files"].items():
+        assert entry=={"bytes":len(state.assets[name]),"sha256":hashlib.sha256(state.assets[name]).hexdigest()}
+
+
+def test_browser_adapter_accepts_real_server_payloads_and_rejects_invalid_ones(state):
+    node=shutil.which("node")
+    if not node:
+        pytest.skip("Node.js required for server/browser contract")
+    app=service(state)
+    async def cases():
+        items=[]
+        for code,item in state.models.items():
+            model=item["model"]
+            home,away=list(model["teams"])[-2:]
+            for neutral in (False,True):
+                for mode in ("standard","decisive"):
+                    selection={"competition":code,"home":home,"away":away,"neutral":neutral,"mode":mode}
+                    status,_,body=await request(app,"/api/public/predict",params={**selection,"neutral":str(neutral).lower()})
+                    assert status==200
+                    items.append({"selection":selection,"model":{key:model[key] for key in ("version","snapshot_sha256","data_as_of","classes","features","report")},"body":json.loads(body)})
+        return items
+    script=r'''
+const assert=require('node:assert/strict');
+const client=require(process.argv[1]);
+const cases=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+(async()=>{
+  for (const {selection,model,body} of cases) {
+    const controller=new AbortController();
+    const result=await client.predict(selection,model,controller.signal,async(url,options)=>{
+      const request=new URL(url,'https://test.invalid');
+      assert.equal(request.pathname,'/api/public/predict');
+      for (const [k,v] of Object.entries(selection)) assert.equal(request.searchParams.get(k),String(v));
+      assert.equal(options.credentials,'omit'); assert.equal(options.redirect,'error'); assert.equal(options.signal,controller.signal);
+      return {ok:true,headers:{get:()=> 'application/json'},json:async()=>body};
+    });
+    assert.deepEqual(result.probabilities,body.probabilities);
+    assert.deepEqual(result.explanation.contributions,body.contributions);
+    assert.deepEqual(result.contexts[selection.home],body.home_context);
+    assert.equal(result.meetings.homeWins,body.head_to_head.home_wins);
+    assert.throws(()=>client.validate({...body,home:'Wrong club'},selection,model));
+    assert.throws(()=>client.validate({...body,snapshot_sha256:'wrong'},selection,model));
+    assert.throws(()=>client.validate({...body,probabilities:[1,1,0]},selection,model));
+    assert.throws(()=>client.validate({...body,contributions:[]},selection,model));
+    assert.throws(()=>client.validate({...body,head_to_head:null},selection,model));
+    await assert.rejects(client.predict(selection,model,controller.signal,async()=>({ok:false,status:429})),/limit/);
+    await assert.rejects(client.predict(selection,model,controller.signal,async()=>({ok:true,headers:{get:()=> 'text/html'}})),/Unexpected/);
+  }
+})().catch(e=>{console.error(e);process.exitCode=1});
+'''
+    adapter=Path(__file__).resolve().parents[1]/"web/showcase/server-prediction.js"
+    subprocess.run([node,"-e",script,str(adapter)],input=json.dumps(asyncio.run(cases())),encoding="utf-8",check=True,timeout=30)
+
+
+def test_hosted_ui_aborts_stale_predictions_and_never_falls_back(state):
+    node=shutil.which("node")
+    if not node:
+        pytest.skip("Node.js required for hosted UI lifecycle test")
+    catalog=json.loads(state.assets["archive.js"][len(b"window.FOOTBOT_ARCHIVE="):-2])
+    offline_models={code:item["model"] for code,item in state.models.items()}
+    app=service(state)
+    async def responses():
+        output={}
+        for code,home,away in [("ucl","Real Madrid","Liverpool"),("en","Arsenal FC","Liverpool FC")]:
+            status,_,body=await request(app,"/api/public/predict",params={"competition":code,"home":home,"away":away})
+            assert status==200
+            output[code]=json.loads(body)
+        return output
+    script=r'''
+const assert=require('node:assert/strict');
+const {catalog,responses,offline_models}=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+const root=process.argv[1];
+const engine=require(root+'/prediction.js');
+const adapter=require(root+'/server-prediction.js');
+const elements=new Map();
+class Element {
+  constructor(tag='div') {this.tag=tag;this.hidden=true;this.value='';this.children=[];this.listeners={};this.classList={toggle(){}};}
+  replaceChildren(...children){this.children=children;if(children[0]?.tag==='option')this.value=children[0].value;}
+  append(...children){this.children.push(...children);}
+  addEventListener(name,fn){this.listeners[name]=fn;}
+  setAttribute(){}
+  querySelector(){return new Element('option');}
+  trigger(event){this.listeners[event]();}
+}
+const $=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
+global.document={documentElement:{dataset:{inference:'server'}},getElementById:$,createElement:tag=>new Element(tag)};
+$('pred-mode').value='standard';$('pred-neutral').checked=false;$('pred-explain-outcome').value='favorite';
+const requests=[];
+global.window={FOOTBOT_ARCHIVE:catalog,FOOTBOT_PREDICT:{wholePercent:engine.wholePercent},FOOTBOT_SERVER:{predict(selection,model,signal){return new Promise((resolve,reject)=>requests.push({selection,model,signal,resolve,reject}));}}};
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
+const finish=index=>{const r=requests[index];r.resolve(adapter.validate(responses[r.selection.competition],r.selection,r.model));};
+(async()=>{
+  require(root+'/app.js');
+  assert.equal(requests.length,1); assert.equal($('pred-result').hidden,true);
+  assert.match($('pred-source').textContent,/calculating/);
+  $('pred-competition').value='en';$('pred-competition').trigger('change');
+  assert.equal(requests.length,2);assert.equal(requests[0].signal.aborted,true);
+  finish(1);await flush();assert.equal($('pred-result').hidden,false);
+  assert.match($('pred-home-label').textContent,/Arsenal/); assert.match($('pred-source').textContent,/FastAPI/);
+  finish(0);await flush();assert.match($('pred-home-label').textContent,/Arsenal/);
+  $('pred-explain-outcome').value='2';$('pred-explain-outcome').trigger('change'); assert.equal(requests.length,2);
+  $('pred-competition').value='ucl';$('pred-competition').trigger('change');
+  requests[2].reject(new Error('Synthetic API failure'));await flush();
+  assert.equal($('pred-result').hidden,true);assert.equal($('pred-retry').hidden,false);assert.match($('pred-error').textContent,/Synthetic API failure/);
+  $('pred-retry').trigger('click');assert.equal(requests.length,4);finish(3);await flush();
+  assert.equal($('pred-result').hidden,false);assert.equal($('pred-retry').hidden,true);assert.match($('pred-home-label').textContent,/Real Madrid/);
+  $('pred-away').value=$('pred-home').value;$('pred-away').trigger('change');
+  assert.equal(requests.length,4); assert.equal($('pred-result').hidden,true);assert.match($('pred-error').textContent,/different clubs/);
+  // Reload the same UI in Pages mode: no server client, original fitted weights.
+  elements.clear();document.documentElement.dataset={};$('pred-mode').value='standard';$('pred-explain-outcome').value='favorite';$('pred-neutral').checked=false;
+  catalog.prediction=offline_models.ucl;
+  for (const [code,item] of Object.entries(catalog.domestic_predictions)) item.model=offline_models[code];
+  global.window={FOOTBOT_ARCHIVE:catalog,FOOTBOT_PREDICT:engine};
+  delete require.cache[require.resolve(root+'/app.js')];require(root+'/app.js');
+  assert.equal($('pred-result').hidden,false);assert.match($('pred-source').textContent,/Browser-only/);
+  $('pred-mode').value='decisive';$('pred-mode').trigger('change');
+  assert.equal($('pred-draw-card').hidden,true);assert.equal(Number.parseInt($('pred-home-p').textContent)+Number.parseInt($('pred-away-p').textContent),100);
+  assert.equal(requests.length,4);
+})().catch(e=>{console.error(e);process.exitCode=1});
+'''
+    root=Path(__file__).resolve().parents[1]/"web/showcase"
+    subprocess.run([node,"-e",script,str(root)],input=json.dumps({"catalog":catalog,"responses":asyncio.run(responses()),"offline_models":offline_models}),encoding="utf-8",check=True,timeout=30)
 
 
 def test_read_only_routes_and_all_six_server_predictions(state):

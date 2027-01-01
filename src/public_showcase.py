@@ -55,14 +55,18 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def archive_script(data):
+    payload = json.dumps(data, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
+    payload = payload.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    return ("window.FOOTBOT_ARCHIVE=" + payload + ";\n").encode("ascii")
+
+
 def _expected_bundle():
     data = archive_payload()
-    payload = json.dumps(data, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
     # Only an external script is served; escape HTML-significant characters as
     # defense in depth even if an embedder later handles the data incorrectly.
-    payload = payload.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     assets = {name: (TEMPLATE / name).read_bytes() for name in ASSETS}
-    assets["archive.js"] = ("window.FOOTBOT_ARCHIVE=" + payload + ";\n").encode("ascii")
+    assets["archive.js"] = archive_script(data)
     manifest = {"scope": "Static historical UCL archive and six CC0-trained competition models; no backend, live provider access or private data",
                 "source": data["source"], "license": data["license"], "snapshot_sha256": data["snapshot_sha256"],
                 "model_version": data["prediction"]["version"],

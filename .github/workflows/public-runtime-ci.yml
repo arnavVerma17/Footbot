@@ -1,0 +1,61 @@
+name: Historical public runtime checks
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  public-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout reviewed source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Build and verify isolated historical runtime
+        run: |
+          python -B -m src.public_runtime --output "$RUNNER_TEMP/footbot-runtime"
+          python -B -m src.public_runtime --verify-only --output "$RUNNER_TEMP/footbot-runtime"
+          python -m venv "$RUNNER_TEMP/footbot-env"
+          "$RUNNER_TEMP/footbot-env/bin/python" -m pip install --only-binary=:all: --upgrade pip==26.3.1
+          "$RUNNER_TEMP/footbot-env/bin/python" -m pip install --only-binary=:all: --no-deps -r "$RUNNER_TEMP/footbot-runtime/requirements-public.txt"
+          "$RUNNER_TEMP/footbot-env/bin/python" -m pip check
+      - name: Audit installed runtime dependencies with separate scanner
+        run: |
+          python -m venv "$RUNNER_TEMP/footbot-audit"
+          "$RUNNER_TEMP/footbot-audit/bin/python" -m pip install --only-binary=:all: pip-audit==2.10.1
+          "$RUNNER_TEMP/footbot-audit/bin/python" -m pip_audit --strict --path "$RUNNER_TEMP/footbot-env/lib/python3.12/site-packages" --progress-spinner off
+      - name: Check minimal runtime startup and scripts
+        run: |
+          cd "$RUNNER_TEMP/footbot-runtime"
+          "$RUNNER_TEMP/footbot-env/bin/python" -B -m src.public_api --check
+          node --check web/showcase/app.js
+          node --check web/showcase/prediction.js
+          node --check web/showcase/server-prediction.js
+      - name: Smoke-test the isolated loopback HTTP service
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/footbot-runtime"
+          "$RUNNER_TEMP/footbot-env/bin/python" -B -m src.public_api &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in {1..60}; do
+            if curl -fsS --max-time 2 http://127.0.0.1:8014/readyz -o "$RUNNER_TEMP/footbot-ready.json"; then break; fi
+            sleep 1
+          done
+          python -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["ready"] and not r["live"] and r["version"]=="1.1.0"' "$RUNNER_TEMP/footbot-ready.json"
+          curl -fsS --max-time 10 -G http://127.0.0.1:8014/api/public/predict --data-urlencode competition=ucl --data-urlencode 'home=Real Madrid' --data-urlencode away=Liverpool --data-urlencode mode=decisive -o "$RUNNER_TEMP/footbot-predict.json"
+          python -c 'import json,sys; p=json.load(open(sys.argv[1])); assert p["probabilities"][1]==0 and abs(sum(p["probabilities"])-1)<1e-9 and len(p["contributions"])==5' "$RUNNER_TEMP/footbot-predict.json"
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8014/api/live)" = 403
