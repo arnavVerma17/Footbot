@@ -7,7 +7,7 @@ The current local source candidate is Footbot v1.19.3. The public GitHub `main` 
 ## What the public source should include
 
 - Python application and ML pipeline code, dashboard assets, dependency manifests, tests, documentation, and the historical-demo Dockerfile.
-- The existing attributed CC0 Champions League text snapshots and their verification manifest. No domestic inputs, derived domestic datasets, trained model files, API credentials, private fixture/prediction data, or generated Docker image.
+- The existing attributed CC0 Champions League text snapshots and their verification manifest, plus the five exact Phase 27 normalized CC0 domestic JSON extracts under `data/public_domestic/`. No private domestic inputs, private derived domestic datasets, trained model files, API credentials, private fixture/prediction data, or generated Docker image.
 - A narrow `.github/workflows/source-ci.yml` workflow with read-only repository permissions, pinned official checkout/Python actions, no persisted checkout credentials, no provider token, and no artifact upload or deployment. It checks a source-only subset because the full regression suite requires prepared private artifacts. The workflow has not yet run on GitHub.
 
 ## Validation

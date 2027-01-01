@@ -2,7 +2,11 @@
 
 A Python machine-learning project for pre-match probabilities across the Premier League, La Liga, Serie A, Bundesliga, and Ligue 1. The local historical dataset contains **18,011 matches from August 2015 to May 2025**. This project is an analytics experiment, not a live score or betting system.
 
-## Current milestone: Phase 26 - Public Champions League prediction lab (local candidate)
+## Current milestone: Phase 27 - Public domestic models and winner-only mode (local candidate)
+
+Phase 26 was deployed from commit `ca1053e`: 78 source checks passed in [CI](https://github.com/arnavVerma17/Footbot/actions/runs/53112859587), and [Pages deployment](https://github.com/arnavVerma17/Footbot/actions/runs/53113268210) succeeded. Deployed predictions, neutral swap and metrics were checked in a browser. Phase 27 expands the prediction panel to six independently fitted competition models. The five domestic snapshots contain 8,602 completed-match records from a pinned CC0-declared OpenFootball revision; incomplete seasons are excluded and six French naming transitions are explicitly mapped. Winner-only mode conditions the original model on a non-draw regulation outcome and shows separate held-out decisive-match metrics. It does not predict extra time or shootouts. The UCL archive tables remain unchanged. See [public showcase](PUBLIC_SHOWCASE.md#phase-27--domestic-models-and-winner-only-mode). This candidate has not been published; full backend hosting remains blocked.
+
+## Phase 26 - Public Champions League prediction lab (deployed)
 
 Phase 25 published commit `a02149d` successfully: 73 source-only tests passed in [source CI](https://github.com/arnavVerma17/Footbot/actions/runs/53108793993), the build-only gate passed, and the [verified Pages deployment](https://github.com/arnavVerma17/Footbot/actions/runs/53109123909) completed. The [public archive](https://arnavverma17.github.io/Footbot/) loaded over HTTPS; search and season selection worked. The private application has not been hosted.
 

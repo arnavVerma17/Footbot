@@ -3,7 +3,7 @@
 // Pure inference: no network, DOM, external dependency or executable model file.
 (() => {
   function predict(model, home, away, neutral = false) {
-    if (model?.version !== "ucl-public-logistic-v2" || home === away || typeof neutral !== "boolean" ||
+    if (!["ucl-public-logistic-v2", "domestic-public-logistic-v1"].includes(model?.version) || home === away || typeof neutral !== "boolean" ||
         !Object.hasOwn(model.teams, home) || !Object.hasOwn(model.teams, away)) {
       throw new Error("Choose two different archived clubs and a valid venue.");
     }
@@ -29,6 +29,14 @@
     }
     return p;
   }
+  function winnerOnly(p) {
+    if (!Array.isArray(p) || p.length !== 3 || p.some(v => !Number.isFinite(v) || v < 0 || v > 1)) {
+      throw new Error("Invalid outcome probabilities.");
+    }
+    const total = p[0]+p[2];
+    if (total <= 0) throw new Error("No decisive outcome has positive probability.");
+    return [p[0]/total, 0, p[2]/total];
+  }
   function wholePercent(p) {
     const raw = p.map(x => x * 100);
     const values = raw.map(Math.floor);
@@ -37,7 +45,7 @@
     for (let i=0; i<remaining; i++) values[order[i]]++;
     return values;
   }
-  const engine = Object.freeze({predict, wholePercent});
+  const engine = Object.freeze({predict, wholePercent, winnerOnly});
   if (typeof module === "object" && module.exports) module.exports = engine;
   else window.FOOTBOT_PREDICT = engine;
 })();

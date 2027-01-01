@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'">
-  <title>Footbot | Champions League prediction lab</title>
+  <title>Footbot | European football prediction lab</title>
   <link rel="stylesheet" href="style.css">
   <script src="archive.js" defer></script>
   <script src="prediction.js" defer></script>
@@ -27,16 +27,20 @@
     <p id="load-status" class="notice" role="status">Loading verified archive…</p>
     <div id="dashboard" hidden>
       <section class="archive-stats" aria-label="Archive totals">
-        <div class="metric"><span>Completed seasons</span><strong id="count-seasons">—</strong></div>
-        <div class="metric"><span>Matches in archive</span><strong id="count-matches">—</strong></div>
-        <div class="metric"><span>Clubs</span><strong id="count-clubs">—</strong></div>
-        <div class="metric"><span>Snapshot through</span><strong class="date" id="data-as-of">—</strong></div>
+        <div class="metric"><span>UCL completed seasons</span><strong id="count-seasons">-</strong></div>
+        <div class="metric"><span>UCL archive matches</span><strong id="count-matches">-</strong></div>
+        <div class="metric"><span>UCL clubs</span><strong id="count-clubs">-</strong></div>
+        <div class="metric"><span>UCL snapshot through</span><strong class="date" id="data-as-of">-</strong></div>
       </section>
 
       <section id="predict" class="panel prediction-panel" aria-labelledby="prediction-title">
-        <div class="panel-heading"><div><h2 id="prediction-title">Match prediction</h2><p class="muted">Hypothetical 90-minute outcomes based on archived form and ratings, not live team news.</p></div></div>
+        <div class="panel-heading"><div><h2 id="prediction-title">Match prediction</h2><p class="muted">Six competition models · hypothetical 90-minute outcomes from archived form and ratings.</p></div></div>
         <p id="pred-error" class="notice" role="status" hidden></p>
         <div id="pred-lab" hidden>
+          <div class="prediction-settings">
+            <div class="field"><label for="pred-competition">Competition</label><select id="pred-competition"></select></div>
+            <div class="field"><label for="pred-mode">Prediction mode</label><select id="pred-mode"><option value="standard">Win / draw / loss</option><option value="decisive">Winner only (no draw)</option></select></div>
+          </div>
           <div class="prediction-controls">
             <div class="field"><label for="pred-home">Home club</label><select id="pred-home"></select></div>
             <button class="swap-button" id="pred-swap" type="button" aria-label="Swap home and away clubs">⇄</button>
@@ -44,17 +48,19 @@
             <label class="venue-control"><input id="pred-neutral" type="checkbox"> Neutral venue</label>
           </div>
           <div id="pred-result" aria-live="polite">
-            <div class="prediction-outcomes">
+            <div class="prediction-outcomes" id="pred-outcomes">
               <div class="outcome outcome-home"><span id="pred-home-label">Home win</span><strong id="pred-home-p">—</strong><meter id="pred-home-meter" aria-label="Home win probability" min="0" max="100" value="0"></meter></div>
-              <div class="outcome outcome-draw"><span>Draw</span><strong id="pred-draw-p">—</strong><meter id="pred-draw-meter" aria-label="Draw probability" min="0" max="100" value="0"></meter></div>
+              <div class="outcome outcome-draw" id="pred-draw-card"><span>Draw</span><strong id="pred-draw-p">-</strong><meter id="pred-draw-meter" aria-label="Draw probability" min="0" max="100" value="0"></meter></div>
               <div class="outcome outcome-away"><span id="pred-away-label">Away win</span><strong id="pred-away-p">—</strong><meter id="pred-away-meter" aria-label="Away win probability" min="0" max="100" value="0"></meter></div>
             </div>
             <p id="pred-favored" class="prediction-verdict"></p>
+            <p id="pred-mode-note" class="fineprint" hidden></p>
             <div class="prediction-context"><div id="pred-home-context"></div><div id="pred-away-context"></div></div>
             <p id="pred-staleness" class="muted"></p>
           </div>
           <details class="model-evidence"><summary>Model evaluation &amp; limitations</summary>
             <p id="pred-model-description" class="muted"></p>
+            <p id="pred-eval-scope" class="fineprint"></p>
             <div class="benchmark-grid">
               <div><span>Historical test accuracy</span><strong id="pred-accuracy">—</strong><small id="pred-baseline-acc">—</small></div>
               <div><span>Historical test log loss ↓</span><strong id="pred-logloss">—</strong><small id="pred-baseline-loss">—</small></div>
@@ -91,7 +97,7 @@
 
       <section id="champions" class="panel table-panel" aria-labelledby="champions-title"><div class="panel-heading"><div><h2 id="champions-title">Champions by season</h2><p class="muted">Main tournament history covered by this snapshot.</p></div></div><div class="table-scroll" tabindex="0" aria-label="Champions by season table"><table><thead><tr><th scope="col">Season</th><th scope="col">Champion</th><th scope="col">Final opponent</th><th scope="col">Final score</th></tr></thead><tbody id="champions-body"></tbody></table></div></section>
     </div>
-    <footer><div><strong>Footbot</strong><p>Historical research demo. Browser-only prediction, no live scores or provider data.</p></div><div><a href="https://github.com/openfootball/champions-league">Data: OpenFootball (CC0-1.0)</a><p>Main tournament; qualifying rounds excluded. Unofficial project.</p></div></footer>
+    <footer><div><strong>Footbot</strong><p>Historical research demo. Browser-only prediction, no live scores or provider data.</p></div><div><a href="https://github.com/openfootball/champions-league">UCL data: OpenFootball (CC0-1.0)</a><p><a href="https://github.com/openfootball/football.json/tree/d2e7f3a19cc33c927bc094a6206e6251475cfa20">Domestic data: OpenFootball (CC0-1.0)</a></p><p>Main tournament; qualifying rounds excluded. Unofficial project.</p></div></footer>
   </main>
 </body>
 </html>

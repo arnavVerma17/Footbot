@@ -131,6 +131,20 @@ def metrics(examples, predict):
     return {"matches": n, "accuracy": correct / n, "log_loss": loss / n, "brier_score": brier / n}
 
 
+def winner_only(p):
+    """Condition on a decisive regulation result, not on winning a shootout."""
+    if len(p) != 3 or any(not math.isfinite(v) or not 0 <= v <= 1 for v in p):
+        raise ValueError("Invalid three-outcome probabilities")
+    total = p[0] + p[2]
+    if total <= 0:
+        raise ValueError("No decisive outcome has positive probability")
+    return [p[0] / total, 0.0, p[2] / total]
+
+
+def decisive_metrics(examples, predict):
+    return metrics([item for item in examples if item[2] != 1], lambda x: winner_only(predict(x)))
+
+
 def forecast(model, home, away, neutral=False):
     teams = model["teams"]
     if home == away or home not in teams or away not in teams or type(neutral) is not bool:
@@ -139,16 +153,14 @@ def forecast(model, home, away, neutral=False):
     return predict_probabilities(model["weights"], model["columns"], x)
 
 
-@lru_cache(maxsize=2)
-def _train(snapshot_sha):
-    rows, manifest, actual_sha, club_codes = load_snapshot()
-    if (actual_sha != snapshot_sha or manifest.get("source") != "openfootball/champions-league"
-            or manifest.get("license") != "CC0-1.0"):
-        raise ValueError("Only the verified CC0 UCL snapshot is permitted")
+def train_model(rows, clubs, snapshot_sha, validation_season, version):
+    """Fit and evaluate on chronological splits of one verified competition."""
     examples, state = replay(rows)
-    train = [item for item in examples if item[0] < "2023-24"]
-    val = [item for item in examples if item[0] == "2023-24"]
-    test = [item for item in examples if item[0] > "2023-24"]
+    train = [item for item in examples if item[0] < validation_season]
+    val = [item for item in examples if item[0] == validation_season]
+    test = [item for item in examples if item[0] > validation_season]
+    if not train or not val or not test:
+        raise ValueError("Nonempty chronological training, validation and test splits required")
     prior = [sum(y == k for _, _, y in train) / len(train) for k in range(3)]
     fitted = []
     for label, columns in (("Elo logistic", (0, 1, 2)), ("Elo + form logistic", tuple(range(len(FEATURES))))):
@@ -158,15 +170,26 @@ def _train(snapshot_sha):
     validation, label, columns, weights = min(fitted, key=lambda item: item[0]["log_loss"])
     # Evaluate only after the fixed validation-based selection; no refit on test outcomes.
     selected = lambda x: predict_probabilities(weights, columns, x)
-    report = {"train_matches": len(train), "training_seasons": [rows[0]["season"], "2022-23"],
-              "validation_season": "2023-24", "test_seasons": sorted({s for s, _, _ in test}),
+    report = {"train_matches": len(train), "training_seasons": [train[0][0], train[-1][0]],
+              "validation_season": validation_season, "test_seasons": sorted({s for s, _, _ in test}),
               "validation": validation, "test": metrics(test, selected),
               "baseline_test": metrics(test, lambda _: prior),
+              "decisive_test": decisive_metrics(test, selected),
+              "decisive_baseline_test": decisive_metrics(test, lambda _: prior),
               "candidate_validation": [{"label": name, **score} for score, name, _, _ in fitted]}
-    return {"version": VERSION, "label": label, "snapshot_sha256": actual_sha,
+    return {"version": version, "label": label, "snapshot_sha256": snapshot_sha,
             "data_as_of": rows[-1]["date"], "classes": list(CLASSES), "features": list(FEATURES),
             "columns": list(columns), "weights": weights, "report": report,
-            "teams": {name: state.context(name) for name in sorted(club_codes)}}
+            "teams": {name: state.context(name) for name in sorted(clubs)}}
+
+
+@lru_cache(maxsize=2)
+def _train(snapshot_sha):
+    rows, manifest, actual_sha, club_codes = load_snapshot()
+    if (actual_sha != snapshot_sha or manifest.get("source") != "openfootball/champions-league"
+            or manifest.get("license") != "CC0-1.0"):
+        raise ValueError("Only the verified CC0 UCL snapshot is permitted")
+    return train_model(rows, club_codes, snapshot_sha, "2023-24", VERSION)
 
 
 def public_model():

@@ -39,10 +39,11 @@ def test_public_showcase_build_is_deterministic_and_allowlisted(tmp_path):
     content = (first / 'archive.js').read_text(encoding='ascii')
     data = json.loads(content.removeprefix('window.FOOTBOT_ARCHIVE=').removesuffix(';\n'))
     assert data['match_count'] == 1497
-    assert set(data) == {'schema','source','license','scope','snapshot_sha256','data_as_of','match_count','clubs','seasons','titles','prediction'}
+    assert set(data) == {'schema','source','license','scope','snapshot_sha256','data_as_of','match_count','clubs','seasons','titles','prediction','domestic_predictions'}
     assert data['schema'] == 2
     assert data['prediction']['snapshot_sha256'] == data['snapshot_sha256']
     assert manifest['model_version'] == data['prediction']['version']
+    assert set(data['domestic_predictions']) == set(manifest['domestic_models']) == {'en','es','de','it','fr'}
     with pytest.raises(ValueError):
         build(first)
 
@@ -72,6 +73,8 @@ def test_public_showcase_browser_contract(tmp_path):
     assert 'src="app.js"' in html and 'src="archive.js"' in html
     assert 'Browser-only prediction, no live scores or provider data' in html
     assert 'src="prediction.js"' in html and 'id="pred-neutral"' in html and 'id="prediction-title"' in html
+    assert 'id="pred-competition"' in html and 'id="pred-mode"' in html and 'id="pred-draw-card"' in html
+    assert 'engine.winnerOnly(standard)' in js and 'pred-draw-card").hidden = decisive' in js
     assert 'innerHTML' not in js and 'fetch(' not in js and 'XMLHttpRequest' not in js
     assert 'textContent' in js
 

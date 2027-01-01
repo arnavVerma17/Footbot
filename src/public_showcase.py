@@ -12,6 +12,7 @@ from pathlib import Path
 from src.ucl.data import load_snapshot
 from src.ucl.history import season_view
 from src.ucl.public_prediction import public_model
+from src.public_domestic import domestic_models
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / "web" / "showcase"
@@ -45,6 +46,7 @@ def archive_payload():
     return {"schema": 2, "source": "openfootball/champions-league", "license": "CC0-1.0",
             "scope": manifest["scope"], "snapshot_sha256": digest, "data_as_of": rows[-1]["date"],
             "match_count": len(rows), "clubs": sorted(clubs), "seasons": seasons, "prediction": model,
+            "domestic_predictions": domestic_models(),
             "titles": [{"club": name, "titles": count} for name, count in
                        sorted(winners.items(), key=lambda item: (-item[1], item[0]))]}
 
@@ -61,9 +63,12 @@ def _expected_bundle():
     payload = payload.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     assets = {name: (TEMPLATE / name).read_bytes() for name in ASSETS}
     assets["archive.js"] = ("window.FOOTBOT_ARCHIVE=" + payload + ";\n").encode("ascii")
-    manifest = {"scope": "Static historical UCL archive and CC0-trained browser prediction; no backend, live provider access or private data",
+    manifest = {"scope": "Static historical UCL archive and six CC0-trained competition models; no backend, live provider access or private data",
                 "source": data["source"], "license": data["license"], "snapshot_sha256": data["snapshot_sha256"],
                 "model_version": data["prediction"]["version"],
+                "domestic_models": {code: {"version": item["model"]["version"], "snapshot_sha256": item["model"]["snapshot_sha256"],
+                                            "revision": item["revision"], "matches": item["matches"]}
+                                    for code, item in data["domestic_predictions"].items()},
                 "files": {name: {"bytes": len(body), "sha256": digest(body)} for name, body in sorted(assets.items())}}
     assets["build-manifest.json"] = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
     if set(assets) != OUTPUT_FILES:
@@ -71,7 +76,11 @@ def _expected_bundle():
     return assets, {"ready": True, "files": len(assets), "bytes": sum(map(len, assets.values())),
                     "matches": data["match_count"], "clubs": len(data["clubs"]), "seasons": len(data["seasons"]),
                     "data_as_of": data["data_as_of"], "model_version": manifest["model_version"],
-                    "model_report": data["prediction"]["report"], "scope": manifest["scope"]}
+                    "model_report": data["prediction"]["report"], "scope": manifest["scope"],
+                    "domestic_models": {code: {"label": item["label"], "matches": item["matches"],
+                                                "data_as_of": item["model"]["data_as_of"],
+                                                "report": item["model"]["report"]}
+                                        for code, item in data["domestic_predictions"].items()}}
 
 
 def build(output):

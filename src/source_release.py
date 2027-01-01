@@ -87,6 +87,8 @@ def allowed_source_path(name):
         return True
     if len(p.parts) == 4 and p.parts[:3] == ("data", "ucl", "raw"):
         return p.name in UCL_FILES
+    if len(p.parts) == 3 and p.parts[:2] == ("data", "public_domestic"):
+        return p.name in {"en.json", "es.json", "de.json", "it.json", "fr.json"}
     if len(p.parts) < 2 or any(part.startswith(".") for part in p.parts[1:]):
         return False
     return p.suffix in {"src": {".py"}, "tests": {".py"}, "docs": {".md"},

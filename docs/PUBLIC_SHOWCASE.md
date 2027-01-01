@@ -1,4 +1,27 @@
-# Phases 24-26 - Public archive and prediction lab
+# Phases 24-27 - Public archive and prediction lab
+
+## Phase 27 - Domestic models and winner-only mode
+
+The [Phase 26 Pages deployment](https://github.com/arnavVerma17/Footbot/actions/runs/53113268210) succeeded at commit `ca1053e`; [source CI](https://github.com/arnavVerma17/Footbot/actions/runs/53112859587) passed 78 tests. The live site was browser-checked with home/neutral/swap controls and model metrics. Phase 27 is a local candidate.
+
+The independent domestic models use normalized extracts of completed full-time results from [OpenFootball football.json](https://github.com/openfootball/football.json/tree/d2e7f3a19cc33c927bc094a6206e6251475cfa20), pinned to revision `d2e7f3a19cc33c927bc094a6206e6251475cfa20`. Its [license file](https://github.com/openfootball/football.json/blob/d2e7f3a19cc33c927bc094a6206e6251475cfa20/LICENSE.md) declares CC0 1.0. The five local JSON extracts retain original source paths and Git blob IDs, with normalized-file SHA-256 checks in `src/public_domestic.py`. The loader verifies full round robin schedules, valid dated results, no duplicate fixtures, and expected club counts. The French club aliases are explicitly enumerated. This is structural verification, not independent confirmation of every historical score or a legal opinion. No restricted Football-Data.co.uk data, provider data or private model artifact is used.
+
+| Competition | Total results | Latest complete included season | 3-way historical test accuracy | Conditional winner accuracy (decisive test matches) |
+| --- | ---: | --- | ---: | ---: |
+| Premier League | 1,900 | 2024-25 | 53.42% | 70.73% (287) |
+| La Liga | 1,900 | 2024-25 | 54.21% | 72.79% (283) |
+| Bundesliga | 1,530 | 2024-25 | 49.67% | 66.38% (229) |
+| Serie A | 1,520 | 2023-24 | 53.95% | 76.49% (268) |
+| Ligue 1 | 1,752 | 2024-25 | 54.25% | 68.03% (244) |
+| Champions League (existing) | 1,497 | 2025-26 | 59.79% | 71.07% (318) |
+
+All domestic extracts start in 2020-21. The 2025-26 source exports and Serie A 2024-25 have missing full-time results at the pinned revision and are intentionally excluded; no data is imputed. Four models train on 2020-21 through 2022-23, validate on 2023-24 and test on 2024-25; Serie A trains through 2021-22, validates on 2022-23 and tests on 2023-24. Model selection uses only validation log loss. Cross-league comparisons are not supported: each competition uses its own Elo/form contexts, coefficients and report; its historical archive may contain relegated clubs. Current fixtures, rosters, injuries and transfers are not represented.
+
+Winner-only mode computes home = P(home)/(P(home)+P(away)), away analogously and hides draw; the original draw probability remains visible. The conditional test uses only the historical matches with a 90-minute winner, with a separate baseline. A higher accuracy on this easier subset does **not** mean the three-way model improved or that a real match cannot draw. Equal probabilities remain a tie in model preference. This is not a knockout qualification, extra-time or penalty shootout model.
+
+The public bundle still contains exactly six files; the domestic predictions export only numerical weights, club contexts and aggregate evaluations, not the raw domestic results. The UCL history is unchanged. At this phase the private FastAPI/Docker application is unchanged. New local output: `python -m src.public_showcase --output public-showcase-phase27-final`; verify with `python -m src.public_showcase --verify-only --output public-showcase-phase27-final` and preview manually on a new loopback port, e.g. `python -m http.server 8012 --bind 127.0.0.1 --directory public-showcase-phase27-final`. Use the exact-commit CI and manual Pages workflow publication gates below.
+
+The following sections record earlier phase decisions and historical validation results; Phase 27 supersedes statements describing the static showcase as UCL-only.
 
 The full Footbot prediction dashboard remains private. Phase 24-25's commit `a02149d` passed [source CI (73 tests)](https://github.com/arnavVerma17/Footbot/actions/runs/53108793993), the [build-only workflow](https://github.com/arnavVerma17/Footbot/actions/runs/53108996923) and [Pages deployment](https://github.com/arnavVerma17/Footbot/actions/runs/53109123909). The historical archive is live at https://arnavverma17.github.io/Footbot/ with HTTPS enforced. Phase 26 prepares a new static build with a real CC0-trained browser prediction model; this update is local and has not been deployed.
 

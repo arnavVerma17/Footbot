@@ -131,22 +131,27 @@
   }
 
   function initPrediction() {
-    const model = data.prediction, engine = window.FOOTBOT_PREDICT;
+    let model = data.prediction;
+    const engine = window.FOOTBOT_PREDICT;
     if (!model || !engine || model.snapshot_sha256 !== data.snapshot_sha256 || model.data_as_of !== data.data_as_of) {
       throw new Error("Prediction unavailable. Reload the verified bundle.");
     }
+    const competitions = [["ucl", "Champions League"], ...Object.entries(data.domestic_predictions || {}).map(([code, item]) => [code, item.label])];
+    setOptions("pred-competition", competitions);
     const pct = value => `${(100 * value).toFixed(1)}%`;
-    const report = model.report;
-    text("pred-model-description", `${model.label} · ${report.train_matches.toLocaleString("en-US")} training matches (${report.training_seasons.join(" to ")}); ${report.validation.matches} validation matches (${report.validation_season}). Snapshot: ${date(model.data_as_of)}.`);
-    text("pred-accuracy", pct(report.test.accuracy));
-    text("pred-baseline-acc", `Frequency baseline: ${pct(report.baseline_test.accuracy)}`);
-    text("pred-logloss", report.test.log_loss.toFixed(3));
-    text("pred-baseline-loss", `Frequency baseline: ${report.baseline_test.log_loss.toFixed(3)}`);
-    text("pred-test-matches", report.test.matches);
-    text("pred-test-period", report.test_seasons.join(" & "));
-    for (const id of ["pred-home", "pred-away"]) setOptions(id, data.clubs.map(club => [club, club]));
-    $("pred-home").value = data.clubs.includes("Real Madrid") ? "Real Madrid" : data.clubs[0];
-    $("pred-away").value = data.clubs.includes("Liverpool") ? "Liverpool" : data.clubs[1];
+    const renderEvidence = () => {
+      const report = model.report, decisive = $("pred-mode").value === "decisive";
+      const test = decisive ? report.decisive_test : report.test;
+      const baseline = decisive ? report.decisive_baseline_test : report.baseline_test;
+      text("pred-model-description", `${model.label} · ${report.train_matches.toLocaleString("en-US")} training matches (${report.training_seasons.join(" to ")}); ${report.validation.matches} validation matches (${report.validation_season}). Snapshot: ${date(model.data_as_of)}.`);
+      text("pred-eval-scope", decisive ? "Evaluation on held-out decisive 90-minute matches only; not extra-time or penalty outcomes." : "Evaluation on all held-out 90-minute matches.");
+      text("pred-accuracy", pct(test.accuracy));
+      text("pred-baseline-acc", `Frequency baseline: ${pct(baseline.accuracy)}`);
+      text("pred-logloss", test.log_loss.toFixed(3));
+      text("pred-baseline-loss", `Frequency baseline: ${baseline.log_loss.toFixed(3)}`);
+      text("pred-test-matches", test.matches);
+      text("pred-test-period", report.test_seasons.join(" & "));
+    };
 
     const showError = message => {
       text("pred-error", message); $("pred-error").hidden = false; $("pred-result").hidden = true;
@@ -157,10 +162,17 @@
         node("span", `${info.games} total · Last seen ${date(info.last_seen)}`));
     };
     const render = () => {
+      renderEvidence();
       const home = $("pred-home").value, away = $("pred-away").value;
       if (home === away) { showError("Choose two different clubs to run the model."); return; }
       try {
-        const p = engine.predict(model, home, away, $("pred-neutral").checked), shown = engine.wholePercent(p);
+        const standard = engine.predict(model, home, away, $("pred-neutral").checked);
+        const decisive = $("pred-mode").value === "decisive";
+        const p = decisive ? engine.winnerOnly(standard) : standard, shown = engine.wholePercent(p);
+        $("pred-draw-card").hidden = decisive;
+        $("pred-outcomes").classList.toggle("two-outcomes", decisive);
+        $("pred-mode-note").hidden = !decisive;
+        text("pred-mode-note", decisive ? `Conditional on no draw. Original model draw chance: ${pct(standard[1])}. This is not a prediction of extra time, penalties or qualification.` : "");
         const labels = [home + " win", "Draw", away + " win"];
         text("pred-home-label", labels[0]); text("pred-away-label", labels[2]);
         ["home", "draw", "away"].forEach((side,i) => {
@@ -169,7 +181,7 @@
         });
         const max = Math.max(...p), favored = p.indexOf(max);
         const tied = p.filter(value => Math.abs(value-max)<1e-10).length>1;
-        text("pred-favored", tied ? "Model has no single most likely outcome." : `Most likely outcome: ${labels[favored]} · ${shown[favored]}%`);
+        text("pred-favored", tied ? "Model has no single most likely outcome." : `${decisive ? "Conditional favorite" : "Most likely outcome"}: ${labels[favored]} · ${shown[favored]}%`);
         context("pred-home-context", home); context("pred-away-context", away);
         const thin = [home,away].filter(club => model.teams[club].games < 8 ||
           Date.parse(model.data_as_of)-Date.parse(model.teams[club].last_seen)>365*86400000);
@@ -177,11 +189,25 @@
         $("pred-error").hidden = true; $("pred-result").hidden = false;
       } catch { showError("Prediction unavailable. Reload the verified bundle."); }
     };
-    ["pred-home", "pred-away", "pred-neutral"].forEach(id => $(id).addEventListener("change", render));
+    const changeCompetition = () => {
+      const code = $("pred-competition").value;
+      model = code === "ucl" ? data.prediction : data.domestic_predictions[code].model;
+      const clubs = Object.keys(model.teams);
+      for (const id of ["pred-home", "pred-away"]) setOptions(id, clubs.map(club => [club, club]));
+      const defaults = {ucl:["Real Madrid","Liverpool"],en:["Arsenal FC","Liverpool FC"],
+        es:["Real Madrid CF","FC Barcelona"],de:["FC Bayern München","Borussia Dortmund"],
+        it:["AC Milan","FC Internazionale Milano"],fr:["Paris Saint-Germain FC","Olympique de Marseille"]};
+      const pair = defaults[code] || [];
+      $("pred-home").value = clubs.includes(pair[0]) ? pair[0] : clubs[0];
+      $("pred-away").value = clubs.includes(pair[1]) ? pair[1] : clubs.find(c => c !== $("pred-home").value);
+      render();
+    };
+    ["pred-home", "pred-away", "pred-neutral", "pred-mode"].forEach(id => $(id).addEventListener("change", render));
+    $("pred-competition").addEventListener("change", changeCompetition);
     $("pred-swap").addEventListener("click", () => {
       const h = $("pred-home").value; $("pred-home").value = $("pred-away").value; $("pred-away").value = h; render();
     });
-    $("pred-lab").hidden = false; render();
+    $("pred-lab").hidden = false; changeCompetition();
   }
 
   function init() {

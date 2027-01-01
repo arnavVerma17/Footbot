@@ -5,10 +5,12 @@ from src.source_test_runner import loopback_host
 def test_source_release_accepts_only_reviewed_file_types_and_ucl_snapshots():
     for name in ("README.md", ".env.example", "requirements-bootstrap.txt", "src/a/b.py", "web/index.html",
                  "tests/test_source_release.py", "docs/RELEASE_CHECKLIST.md", "data/ucl/raw/2025-26.txt",
-                 "data/ucl/raw/manifest.json", ".github/workflows/source-ci.yml", ".github/workflows/pages-showcase.yml"):
+                 "data/ucl/raw/manifest.json", "data/public_domestic/en.json", "data/public_domestic/fr.json",
+                 ".github/workflows/source-ci.yml", ".github/workflows/pages-showcase.yml"):
         assert allowed_source_path(name), name
     for name in (".env.local", "data/raw/E0_2425.csv", "models/x.joblib", "data/ucl/raw/unknown.txt",
-                 "data/ucl/raw/extra.csv", "src/.env", "src/../app.py", "../app.py", "C:/app.py",
+                 "data/ucl/raw/extra.csv", "data/public_domestic/unknown.json", "data/public_domestic/provider.json",
+                 "src/.env", "src/../app.py", "../app.py", "C:/app.py",
                  "web\\style.css", "web/private.json", ".github/workflows/unknown.yml", "docs/private.pdf",
                  "src/cache.sqlite3", "src/.hidden.py"):
         assert not allowed_source_path(name), name
