@@ -2,26 +2,28 @@
 
 Local:  python -m src.public_api
 Hosted: python -m src.public_api --hosted   (explicit Render mode only)
-No database, provider access, .env loading, joblib, private artifacts or workers.
+No database, .env loading, joblib or private artifacts. Optional domain-gated fixture worker.
 """
 import argparse
+import asyncio
 import json
 import math
 import os
 import re
 from copy import deepcopy
-from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass, field
 from urllib.parse import parse_qsl
 
 from fastapi import FastAPI, HTTPException, Request
 from starlette.responses import JSONResponse, Response
 
 from src.public_guard import ASSET_PATHS, PublicGuard
+from src.public_fixtures import DOMAIN, FixtureFeed
 from src.public_insights import explanation, meetings
 from src.public_showcase import OUTPUT_FILES, TEMPLATE, _expected_bundle, archive_script, digest
 
-API_VERSION = "1.1.0"
+API_VERSION = "1.2.0"
 SCOPE = "Archived research only; not live fixtures, current team form, or qualification forecasts."
 MEDIA = {"index.html":"text/html", "style.css":"text/css", "app.js":"text/javascript",
          "prediction.js":"text/javascript", "archive.js":"text/javascript", "server-prediction.js":"text/javascript",
@@ -35,25 +37,38 @@ class Launch:
     hosts: frozenset[bytes]
     origins: frozenset[bytes]
     hosted: bool
+    fixture_token: str | None = field(default=None, repr=False)
 
 
-def launch_config(hosted=False, env=None):
+def launch_config(hosted=False, env=None, local_port=8014):
     env = os.environ if env is None else env
     # Refuse a mistaken provider credential injection or configured private worker.
     # Do not print the input, and never load an ignored .env file.
     if env.get("FOOTBALL_DATA_TOKEN", "").strip() or env.get("FOOTBOT_PIPELINE_ENABLED", "").strip().lower() not in ("", "false", "0"):
         raise ValueError("Historical service does not accept provider tokens or live pipeline settings.")
+    enabled = env.get("FOOTBOT_PUBLIC_FIXTURES_ENABLED", "false").lower()
+    token = env.get("FOOTBOT_PUBLIC_FIXTURES_TOKEN", "")
+    if enabled not in ("true", "false") or bool(token) != (enabled == "true"):
+        raise ValueError("Fixture feed requires an explicit opt-in and dedicated credential.")
     if not hosted:
-        return Launch("127.0.0.1", 8014, frozenset({b"127.0.0.1:8014", b"localhost:8014"}),
-                      frozenset({b"http://127.0.0.1:8014", b"http://localhost:8014"}), False)
+        if enabled == "true":
+            raise ValueError("Fixture feed is available only on the authorized hosted domain.")
+        if type(local_port) is not int or not 1024 <= local_port <= 65535 or local_port in (18012,18013,19099):
+            raise ValueError("Invalid loopback port.")
+        hosts = frozenset(f"{host}:{local_port}".encode("ascii") for host in ("127.0.0.1", "localhost"))
+        return Launch("127.0.0.1", local_port, hosts, frozenset(b"http://"+host for host in hosts), False)
+    if local_port != 8014:
+        raise ValueError("Hosted mode uses the Render PORT setting.")
     hostname = env.get("RENDER_EXTERNAL_HOSTNAME", "")
     if env.get("RENDER") != "true" or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.onrender\.com", hostname):
         raise ValueError("Hosted mode requires the exact Render external hostname.")
     raw_port = env.get("PORT", "")
     if not re.fullmatch(r"[0-9]{1,5}", raw_port) or not 1024 <= int(raw_port) <= 65535 or int(raw_port) in (18012,18013,19099):
         raise ValueError("Hosted mode requires a valid non-reserved PORT.")
+    if enabled == "true" and (hostname != DOMAIN or not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", token)):
+        raise ValueError("Invalid authorized fixture configuration.")
     return Launch("0.0.0.0", int(raw_port), frozenset({hostname.encode("ascii")}),
-                  frozenset({("https://"+hostname).encode("ascii")}), True)
+                  frozenset({("https://"+hostname).encode("ascii")}), True, token or None)
 
 
 @dataclass(frozen=True)
@@ -61,6 +76,7 @@ class Resources:
     assets: dict
     models: dict
     seasons: dict
+    domestic_history: dict
     archive_summary: dict
     checks: tuple[str, ...]
 
@@ -73,7 +89,7 @@ def server_bundle(assets, data):
         (b'<html lang="en">', b'<html lang="en" data-inference="server">'),
         (b"connect-src 'none'", b"connect-src 'self'"),
         (b'<script src="app.js" defer></script>', b'<script src="server-prediction.js" defer></script>\n  <script src="app.js" defer></script>'),
-        (b"Browser-only prediction, no live scores or provider data", b"Server-side prediction, no live scores or provider data"),
+        (b"Browser-only prediction, no live scores or provider data", b"Server-side prediction from historical models; optional upcoming fixtures. No live scores."),
         ("Browser-only inference · historical snapshot".encode(), "Historical API · awaiting prediction".encode()),
         (b"Enable JavaScript to explore the static archive. No external connection is required.", b"Enable JavaScript to explore the archive and request historical predictions."),
     ):
@@ -89,7 +105,7 @@ def server_bundle(assets, data):
     hosted["archive.js"] = archive_script(catalog)
     hosted["server-prediction.js"] = (TEMPLATE / "server-prediction.js").read_bytes()
     manifest = json.loads(hosted.pop("build-manifest.json"))
-    manifest.update(scope="Historical CC0 archive and server-only predictions; no live provider or private data",
+    manifest.update(scope="Historical CC0 archive and server-only predictions; optional domain-gated fixture feed; no private data",
                     inference="server", api_version=API_VERSION,
                     files={name:{"bytes":len(blob),"sha256":digest(blob)} for name,blob in sorted(hosted.items())})
     hosted["build-manifest.json"] = (json.dumps(manifest, indent=2)+"\n").encode("utf-8")
@@ -106,7 +122,7 @@ def load_resources():
     if set(assets) != OUTPUT_FILES or not raw.startswith(prefix) or not raw.endswith(b";\n"):
         raise ValueError("Invalid public bundle")
     data = json.loads(raw[len(prefix):-2])
-    if data["schema"] != 2 or data["license"] != "CC0-1.0":
+    if data["schema"] != 3 or data["license"] != "CC0-1.0":
         raise ValueError("Invalid public archive scope")
     models = {"ucl":{"label":"Champions League", "source":data["source"], "license":data["license"],
                       "matches":data["match_count"], "model":data["prediction"]}, **data["domestic_predictions"]}
@@ -114,6 +130,12 @@ def load_resources():
         raise ValueError("Expected six competitions")
     assets = server_bundle(assets, data)
     checks = ["verified CC0 archive and seven-file server UI bundle"]
+    domestic = data["domestic_history"]
+    if set(domestic) != set(models)-{"ucl"} or any(
+        item["license"] != "CC0-1.0" or item["snapshot_sha256"] != models[code]["model"]["snapshot_sha256"]
+        or sum(s["matches"] for s in item["seasons"]) != models[code]["matches"] for code,item in domestic.items()):
+        raise ValueError("Domestic history and model snapshots differ")
+    checks.append("verified five domestic league archives")
     for code, item in models.items():
         if item["license"] != "CC0-1.0":
             raise ValueError("Unapproved model license")
@@ -130,7 +152,7 @@ def load_resources():
                     if not math.isclose(reconstructed,p[k],abs_tol=1e-12):
                         raise ValueError("Public explanation failed additive check")
         checks.append(f"{code}: three-way and conditional inference plus explanation")
-    return Resources(assets, models, {s["season"]:s for s in data["seasons"]},
+    return Resources(assets, models, {s["season"]:s for s in data["seasons"]}, domestic,
                      {"seasons":len(data["seasons"]), "matches":data["match_count"], "clubs":len(data["clubs"]),
                       "data_as_of":data["data_as_of"], "titles":data["titles"]}, tuple(checks))
 
@@ -158,14 +180,20 @@ def create_app(config=None):
     @asynccontextmanager
     async def lifespan(app):
         app.state.resources = load_resources()
+        worker = asyncio.create_task(app.state.fixtures.run()) if app.state.fixtures.enabled else None
         try:
             yield
         finally:
+            if worker:
+                worker.cancel()
+                with suppress(asyncio.CancelledError):
+                    await worker
             app.state.resources = None
 
     app = FastAPI(title="Footbot historical public API", version=API_VERSION, lifespan=lifespan,
                   docs_url=None, redoc_url=None, openapi_url=None, debug=False, redirect_slashes=False)
     app.state.resources = None
+    app.state.fixtures = FixtureFeed(config.fixture_token)
 
     def resources():
         if app.state.resources is None:
@@ -193,13 +221,15 @@ def create_app(config=None):
         state = app.state.resources
         if state is None:
             return JSONResponse({"ready":False}, status_code=503)
-        return {"ready":True, "version":API_VERSION, "mode":"historical", "checks":list(state.checks), "live":False}
+        return {"ready":True, "version":API_VERSION, "mode":"historical", "checks":list(state.checks), "live":False,
+                "fixtures_enabled":app.state.fixtures.enabled}
 
     @app.get("/api/public/status")
     async def status(request: Request):
         query(request)
         return {"version":API_VERSION, "ready":True, "mode":"historical", "live":False,
-                "live_reason":"Live provider integration is disabled in this public service.", "scope":SCOPE,
+                "live_reason":"Model inputs are historical; upcoming fixture feed is separate.", "scope":SCOPE,
+                "fixtures_enabled":app.state.fixtures.enabled,
                 "archive":resources().archive_summary}
 
     @app.get("/api/public/competitions")
@@ -247,6 +277,23 @@ def create_app(config=None):
             raise HTTPException(422, "Unknown archived Champions League season.")
         return result
 
+    @app.get("/api/public/league-season")
+    async def league_season(request: Request):
+        p = query(request, required=("competition", "season"))
+        league = resources().domestic_history.get(p["competition"])
+        result = next((s for s in league["seasons"] if s["season"] == p["season"]), None) if league else None
+        if result is None:
+            raise HTTPException(422, "Unknown archived domestic league season.")
+        return {"competition":p["competition"], "label":league["label"], "source":league["source"],
+                "license":league["license"], "snapshot_sha256":league["snapshot_sha256"], **result,
+                "scope":"Computed completed-season results; no points deductions or official tie-breakers."}
+
+    @app.get("/api/public/fixtures")
+    async def fixtures(request: Request):
+        query(request)
+        resources()
+        return app.state.fixtures.view()
+
     # Only the exact generated files; no StaticFiles directory or arbitrary path.
     def asset_endpoint(name):
         async def asset():
@@ -262,9 +309,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--hosted", action="store_true", help="Explicit historical-only Render listener.")
     parser.add_argument("--check", action="store_true", help="Build and check public resources without listening.")
+    parser.add_argument("--local-port", type=int, default=8014, help="Optional loopback preview port (never changes hosted binding).")
     args = parser.parse_args()
     try:
-        config = launch_config(args.hosted)
+        # Build-time historical verification never activates a provider client,
+        # even if Render injects runtime variables into its build environment.
+        preflight_env = {k:v for k,v in os.environ.items() if k not in ("FOOTBOT_PUBLIC_FIXTURES_ENABLED", "FOOTBOT_PUBLIC_FIXTURES_TOKEN")}
+        config = launch_config(args.hosted, env=preflight_env if args.check else None, local_port=args.local_port)
         if args.check:
             state = load_resources()
             print(json.dumps({"ready":True,"service":"footbot-public","version":API_VERSION,"mode":"historical","live":False,

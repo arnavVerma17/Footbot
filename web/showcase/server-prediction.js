@@ -47,7 +47,30 @@
     if (!response.headers.get("content-type")?.startsWith("application/json")) throw new Error("Unexpected prediction response. Reload and retry.");
     return validate(await response.json(),selection,model);
   }
-  const client=Object.freeze({predict,validate});
+  function validateFixtures(body) {
+    const codes=["ucl","en","es","de","it","fr"], states=["disabled","waiting","unavailable","expired","fresh","stale"];
+    const timestamp=v=>typeof v==="string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(v) && Number.isFinite(Date.parse(v));
+    const club=v=>typeof v==="string" && v.trim().length>0 && v.length<=100;
+    const fail=()=>{throw new Error("Invalid fixture schedule response.");};
+    if(!body || typeof body.enabled!=="boolean" || body.source!=="football-data.org" || body.attribution!=="Football data provided by the Football-Data.org API" || body.window_days!==7 || body.refresh_minutes!==15 || !body.competitions || Object.keys(body.competitions).length!==codes.length)fail();
+    for(const code of codes){
+      const c=body.competitions[code];
+      if(!c || !states.includes(c.state) || body.enabled===(c.state==="disabled") || (c.observed_at!==null&&!timestamp(c.observed_at)) || !Array.isArray(c.matches) || c.matches.length>=100)fail();
+      if(["fresh","stale"].includes(c.state) ? !timestamp(c.observed_at) : c.matches.length!==0)fail();
+      const ids=new Set();
+      for(const m of c.matches){
+        if(!m || !count(m.id) || m.id===0 || ids.has(m.id) || !timestamp(m.kickoff_utc) || !club(m.home) || !club(m.away) || m.home===m.away || !["TIMED","SCHEDULED"].includes(m.status))fail();
+        ids.add(m.id);
+      }
+    }
+    return body;
+  }
+  async function fixtures(signal,fetcher=fetch){
+    const response=await fetcher("/api/public/fixtures",{method:"GET",credentials:"omit",redirect:"error",cache:"no-store",signal,headers:{Accept:"application/json"}});
+    if(!response.ok || !response.headers.get("content-type")?.startsWith("application/json"))throw new Error("Schedule service unavailable.");
+    return validateFixtures(await response.json());
+  }
+  const client=Object.freeze({predict,validate,fixtures,validateFixtures});
   if (typeof module === "object" && module.exports) module.exports=client;
   else window.FOOTBOT_SERVER=client;
 })();

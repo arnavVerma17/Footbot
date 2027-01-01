@@ -34,7 +34,7 @@
     td.colSpan = count;
     tr.append(td); body.replaceChildren(tr);
   };
-  if (!data || data.schema !== 2 || !data.seasons.length) {
+  if (!data || data.schema !== 3 || !data.seasons.length || !data.domestic_history) {
     text("load-status", "Archive unavailable. Rebuild the verified static bundle.");
     return;
   }
@@ -310,6 +310,80 @@
     $("pred-lab").hidden = false; changeCompetition();
   }
 
+  function initLeagues() {
+    const leagues = data.domestic_history;
+    let current;
+    const stat = (label,value) => {const el=node("div",undefined,"league-kpi");el.append(node("span",label),node("strong",value));return el;};
+    setOptions("league-code", Object.entries(leagues).map(([code,league])=>[code,league.label]));
+    function renderTable() {
+      const items=current.standings.filter(t=>includes(t.club,$("league-search").value));
+      $("league-table-body").replaceChildren(...items.map(t=>row([t.rank,t.club,t.played,t.wins,t.draws,t.losses,t.gf,t.ga,t.gd,t.points],9)));
+      if (!items.length) empty($("league-table-body"),10,"No clubs match your search.");
+      text("league-count",`${items.length} of ${current.standings.length} clubs`);
+    }
+    function focus() {
+      const club=current.standings.find(t=>t.club===$("league-club").value);
+      if (!club) return;
+      $("league-club-summary").replaceChildren(node("strong",`${club.club} · #${club.rank}`,"focus-club"),node("p",`${club.points} points · ${club.gf} goals scored · ${club.ga} conceded`,"muted"));
+      $("league-venue").replaceChildren(...["home","away"].map(side=>{
+        const s=club[side], el=node("div",undefined,"venue-stat");
+        const meter=node("meter"); meter.min=0;meter.max=3;meter.value=s.points/s.played;meter.setAttribute("aria-label",`${side} points per game`);
+        el.append(node("span",side==="home"?"Home":"Away"),node("strong",`${(s.points/s.played).toFixed(2)} PPG`),meter,node("small",`${s.wins} W · ${s.draws} D · ${s.losses} L`));return el;
+      }));
+      $("league-recent").replaceChildren(...club.recent.slice().reverse().map(m=>{
+        const el=node("div",undefined,"league-match"), outcome=node("span",m.result,`form-pill form-${m.result.toLowerCase()}`);
+        const info=node("div");info.append(node("strong",m.opponent),node("small",`${date(m.date)} · ${m.venue}`));
+        el.append(outcome,info,node("b",`${m.gf}–${m.ga}`));return el;
+      }));
+    }
+    function renderSeason() {
+      const league=leagues[$("league-code").value];
+      current=league.seasons.find(s=>s.season===$("league-season").value)||league.seasons[0];
+      text("league-coverage",`${league.label} · ${date(current.start)} – ${date(current.end)} · verified historical results`);
+      $("league-kpis").replaceChildren(stat("Completed matches",current.matches),stat("Goals per match",(current.goals/current.matches).toFixed(2)),stat("Home wins",`${(100*current.home_wins/current.matches).toFixed(1)}%`),stat("Draws",`${(100*current.draws/current.matches).toFixed(1)}%`));
+      $("league-search").value="";setOptions("league-club",current.standings.map(t=>[t.club,t.club]));renderTable();focus();
+    }
+    function changeLeague() {setOptions("league-season",leagues[$("league-code").value].seasons.map(s=>[s.season,s.season]));renderSeason();}
+    $("league-code").addEventListener("change",changeLeague);$("league-season").addEventListener("change",renderSeason);
+    $("league-search").addEventListener("input",renderTable);$("league-club").addEventListener("change",focus);changeLeague();
+  }
+
+  function initFixtures() {
+    const client=window.FOOTBOT_SERVER;
+    if (document.documentElement.dataset.inference!=="server" || !client?.fixtures) return;
+    $("fixtures").hidden=false;$("fixtures-nav").hidden=false;
+    setOptions("fixtures-competition",[["ucl","Champions League"],...Object.entries(data.domestic_history).map(([code,item])=>[code,item.label])]);
+    let latest=null, pending=false;
+    const displayTime=s=>new Intl.DateTimeFormat("en-GB",{dateStyle:"medium",timeStyle:"short",timeZone:"UTC"}).format(new Date(s))+" UTC";
+    function render() {
+      $("fixtures-list").replaceChildren();
+      if (!latest) return;
+      const group=latest.competitions[$("fixtures-competition").value];
+      const age=group.observed_at ? Date.now()-Date.parse(group.observed_at) : 0;
+      const state=["fresh","stale"].includes(group.state) && age>=3600000 ? "expired" : group.state==="fresh" && age>=900000 ? "stale" : group.state;
+      const matches=group.matches.filter(m=>Date.parse(m.kickoff_utc)>Date.now());
+      const messages={disabled:"Upcoming fixture feed is not enabled on this deployment.",waiting:"Waiting for the first scheduled provider refresh.",unavailable:"The provider schedule is currently unavailable.",expired:"The last provider snapshot expired. Fixtures are hidden until a successful refresh.",fresh:"Cached schedule",stale:"Stale cached schedule — dates may have changed"};
+      text("fixtures-status",`${messages[state]}${group.observed_at?` · Last fetched ${displayTime(group.observed_at)}`:""}${["fresh","stale"].includes(state)?` · ${matches.length} upcoming fixtures`:""}`);
+      $("fixtures-source").hidden=!latest.enabled;
+      text("fixtures-source",`${latest.attribution}. Next ${latest.window_days} UTC calendar days; refreshed approximately every ${latest.refresh_minutes} minutes. Kickoff times may change.`);
+      if (!["fresh","stale"].includes(state)) return;
+      if (!matches.length) $("fixtures-list").append(node("p","No confirmed upcoming club matchups in this snapshot.","muted"));
+      for (const match of matches) {
+        const card=node("div",undefined,"fixture-row"), when=match.status==="TIMED"?displayTime(match.kickoff_utc):`${date(match.kickoff_utc.slice(0,10))} · Time tentative`;
+        card.append(node("small",when),node("strong",match.home),node("span","vs"),node("strong",match.away));$("fixtures-list").append(card);
+      }
+    }
+    async function refresh() {
+      if(pending)return;pending=true;latest=null;$("fixtures-refresh").disabled=true;$("fixtures-list").replaceChildren();
+      text("fixtures-status","Checking cached schedule…");const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),10000);
+      try {latest=await client.fixtures(controller.signal);render();} catch {text("fixtures-status","Schedule service unavailable. Check again later.");$("fixtures-source").hidden=true;}
+      finally {clearTimeout(timeout);pending=false;$("fixtures-refresh").disabled=false;}
+    }
+    $("fixtures-competition").addEventListener("change",render);$("fixtures-refresh").addEventListener("click",refresh);refresh();
+    // Age and hide old fixtures locally, without keeping Render awake or contacting the provider.
+    setInterval(render,60000);
+  }
+
   function init() {
     text("count-seasons", data.seasons.length); text("count-matches", data.match_count.toLocaleString("en-US"));
     text("count-clubs", data.clubs.length); text("data-as-of", date(data.data_as_of));
@@ -332,7 +406,7 @@
     $("prev-page").addEventListener("click",() => {page--;renderMatches();});
     $("next-page").addEventListener("click",() => {page++;renderMatches();});
     $("club-a").addEventListener("change",renderComparison); $("club-b").addEventListener("change",renderComparison);
-    renderSeason(); renderComparison();
+    renderSeason(); renderComparison(); initLeagues(); initFixtures();
     try { initPrediction(); } catch { text("pred-error", "Prediction unavailable. Reload the verified bundle."); $("pred-error").hidden = false; }
     $("load-status").hidden = true; $("dashboard").hidden = false;
   }

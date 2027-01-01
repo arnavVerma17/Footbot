@@ -97,3 +97,54 @@ def domestic_models():
         load_league(code)
         result[code] = copy.deepcopy(_fit_league(code, digest))
     return result
+
+
+def league_history():
+    """Descriptive, season-scoped standings from verified completed results.
+
+    Computed points, not official tables: disciplinary deductions and league-
+    specific tie-breakers are not available in the source snapshots.
+    """
+    def counters():
+        return dict(played=0, wins=0, draws=0, losses=0, gf=0, ga=0, points=0)
+
+    def record(stats, gf, ga):
+        result = "W" if gf > ga else "D" if gf == ga else "L"
+        stats["played"] += 1
+        stats[{"W":"wins", "D":"draws", "L":"losses"}[result]] += 1
+        stats["gf"] += gf
+        stats["ga"] += ga
+        stats["points"] += {"W":3, "D":1, "L":0}[result]
+        return result
+
+    history = {}
+    for code, (label, digest) in LEAGUES.items():
+        rows, _, _ = load_league(code)
+        seasons = []
+        for name in sorted({r["season"] for r in rows}, reverse=True):
+            games = [r for r in rows if r["season"] == name]
+            clubs = {club: {"club":club, **counters(), "home":counters(), "away":counters(), "recent":[]}
+                     for club in sorted({r[key] for r in games for key in ("home", "away")})}
+            for game in games:
+                for side, other in (("home", "away"), ("away", "home")):
+                    club = clubs[game[side]]
+                    gf, ga = game[side+"_goals"], game[other+"_goals"]
+                    outcome = record(club, gf, ga)
+                    record(club[side], gf, ga)
+                    club["recent"] = (club["recent"] + [{"date":game["date"], "opponent":game[other],
+                        "venue":side, "gf":gf, "ga":ga, "result":outcome}])[-5:]
+            for club in clubs.values():
+                club["gd"] = club["gf"] - club["ga"]
+            table = sorted(clubs.values(), key=lambda c:(-c["points"], -c["gd"], -c["gf"], c["club"]))
+            previous = None
+            for position, club in enumerate(table, 1):
+                key = (club["points"], club["gd"], club["gf"])
+                club["rank"] = position if key != previous else last_rank
+                previous, last_rank = key, club["rank"]
+            seasons.append({"season":name, "start":games[0]["date"], "end":games[-1]["date"],
+                            "matches":len(games), "goals":sum(g["home_goals"]+g["away_goals"] for g in games),
+                            "home_wins":sum(g["result"]==2 for g in games), "draws":sum(g["result"]==1 for g in games),
+                            "away_wins":sum(g["result"]==0 for g in games), "standings":table})
+        history[code] = {"label":label, "source":SOURCE, "license":"CC0-1.0", "snapshot_sha256":digest,
+                         "seasons":seasons}
+    return history

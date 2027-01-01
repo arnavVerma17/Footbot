@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FILES = frozenset({
     "requirements-public.txt", "src/__init__.py", "src/public_api.py", "src/public_guard.py",
-    "src/public_insights.py", "src/public_domestic.py", "src/public_showcase.py", "src/ucl/__init__.py",
+    "src/public_insights.py", "src/public_domestic.py", "src/public_showcase.py", "src/public_fixtures.py", "src/ucl/__init__.py",
     "src/ucl/data.py", "src/ucl/history.py", "src/ucl/public_prediction.py",
     "data/ucl/raw/manifest.json", *{f"data/ucl/raw/{y}-{(y+1)%100:02d}.txt" for y in range(2015,2026)},
     *{f"data/public_domestic/{code}.json" for code in ("en","es","de","it","fr")},
@@ -35,7 +35,7 @@ def source_files(root=ROOT):
                 path.stat().st_nlink != 1 or path.stat().st_size > MAX_FILE):
             raise ValueError("Missing, linked or oversized public runtime input")
         content[name] = path.read_bytes()
-    manifest = {"scope":"Read-only historical service; no provider, private backend, data cache or prepared artifacts",
+    manifest = {"scope":"Read-only historical service; optional domain-gated upcoming fixture client; no credentials, private backend, cached provider data or prepared artifacts",
                 "files":{name:{"bytes":len(blob),"sha256":hashlib.sha256(blob).hexdigest()} for name,blob in content.items()}}
     content[MANIFEST] = (json.dumps(manifest,indent=2)+"\n").encode("utf-8")
     return content

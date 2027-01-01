@@ -44,6 +44,9 @@ async def request(app, path, *, params=None, query=None, method="GET", headers=(
 def test_public_launch_is_explicit_and_rejects_private_settings():
     local = public_api.launch_config(env={"PORT":"9000", "FOOTBOT_HOST":"0.0.0.0"})
     assert (local.host,local.port,local.hosted)==("127.0.0.1",8014,False)
+    preview=public_api.launch_config(env={},local_port=8015)
+    assert preview.host=="127.0.0.1" and preview.hosts=={b"127.0.0.1:8015",b"localhost:8015"}
+    with pytest.raises(ValueError): public_api.launch_config(env={},local_port=0)
     env = {"RENDER":"true","PORT":"10000","RENDER_EXTERNAL_HOSTNAME":"footbot-test.onrender.com"}
     hosted=public_api.launch_config(True,env)
     assert hosted.host=="0.0.0.0" and hosted.port==10000 and hosted.hosted
@@ -67,7 +70,7 @@ def test_readiness_lifespan_and_public_asset_allowlist(state,monkeypatch):
         async with app.app.router.lifespan_context(app.app):
             code,headers,body=await request(app,"/readyz")
             assert code==200 and json.loads(body)["ready"] and not json.loads(body)["live"]
-            assert len(json.loads(body)["checks"])==7
+            assert len(json.loads(body)["checks"])==8
             assert b"frame-ancestors 'none'" in headers[b"content-security-policy"]
             for path,name in public_guard.ASSET_PATHS.items():
                 code,headers,body=await request(app,path)
@@ -248,6 +251,14 @@ def test_read_only_routes_and_all_six_server_predictions(state):
             assert code==200 and json.loads(body)["context"]==model["teams"][home]
         code,_,body=await request(app,"/api/public/season",params={"season":"2025-26"})
         assert code==200 and json.loads(body)["summary"]["champion"]=="Paris Saint-Germain"
+        code,_,body=await request(app,"/api/public/league-season",params={"competition":"en","season":"2024-25"})
+        assert code==200 and json.loads(body)["matches"]==380
+        assert json.loads(body)["standings"][0]["club"]=="Liverpool FC"
+        assert (await request(app,"/api/public/league-season",params={"competition":"ucl","season":"2024-25"}))[0]==422
+        code,_,body=await request(app,"/api/public/fixtures")
+        assert code==200 and not json.loads(body)["enabled"]
+        assert all(v["state"]=="disabled" and not v["matches"] for v in json.loads(body)["competitions"].values())
+        assert (await request(app,"/api/public/fixtures",params={"url":"https://example.invalid"}))[0]==422
     asyncio.run(run())
 
 

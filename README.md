@@ -4,7 +4,7 @@
 
 Footbot estimates pre-match home-win, draw, and away-win probabilities using chronological match histories. It combines model benchmarking, interactive analytics, tournament simulation, and a prospective prediction ledger in a local FastAPI web application.
 
-**Private application:** 1.19.3 | **Python:** 3.12 | **Status:** [Six-competition prediction lab live on GitHub Pages](https://arnavverma17.github.io/Footbot/); Phase 27 deployed, Phase 30 historical full-stack release candidate prepared locally. Historical research demo; local live data requires a provider token and validated coverage. Source publication and public backend hosting are separate decisions.
+**Private application:** 1.19.3 | **Python:** 3.12 | **Live portfolio:** [Footbot full-stack historical lab](https://footbot-historical.onrender.com/) · [Offline GitHub Pages](https://arnavverma17.github.io/Footbot/). Phase 30 (public API v1.1.0) is deployed on Render Free. Phase 32 (v1.2.0) adds domestic season analytics and a separately gated upcoming-fixture feed; this candidate is not yet deployed. Model inputs remain historical. The free server may sleep and take over a minute to wake.
 
 ## What it can do
 

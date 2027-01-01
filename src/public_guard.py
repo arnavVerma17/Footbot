@@ -5,7 +5,8 @@ from urllib.parse import urlsplit
 from starlette.responses import JSONResponse
 
 API_PATHS = frozenset({"/api/public/status", "/api/public/competitions", "/api/public/model",
-                       "/api/public/team", "/api/public/predict", "/api/public/season"})
+                       "/api/public/team", "/api/public/predict", "/api/public/season",
+                       "/api/public/league-season", "/api/public/fixtures"})
 ASSET_PATHS = {"/": "index.html", **{"/"+name: name for name in (
     "index.html", "style.css", "app.js", "prediction.js", "archive.js", "server-prediction.js", "build-manifest.json")}}
 HEALTH_PATHS = frozenset({"/healthz", "/readyz"})

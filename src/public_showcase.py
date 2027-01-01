@@ -12,7 +12,7 @@ from pathlib import Path
 from src.ucl.data import load_snapshot
 from src.ucl.history import season_view
 from src.ucl.public_prediction import public_model
-from src.public_domestic import domestic_models
+from src.public_domestic import domestic_models, league_history
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / "web" / "showcase"
@@ -43,10 +43,11 @@ def archive_payload():
     model = public_model()
     if model["snapshot_sha256"] != digest or set(model["teams"]) != set(clubs):
         raise ValueError("Prediction inputs must match the verified archive.")
-    return {"schema": 2, "source": "openfootball/champions-league", "license": "CC0-1.0",
+    return {"schema": 3, "source": "openfootball/champions-league", "license": "CC0-1.0",
             "scope": manifest["scope"], "snapshot_sha256": digest, "data_as_of": rows[-1]["date"],
             "match_count": len(rows), "clubs": sorted(clubs), "seasons": seasons, "prediction": model,
             "domestic_predictions": domestic_models(),
+            "domestic_history": league_history(),
             "titles": [{"club": name, "titles": count} for name, count in
                        sorted(winners.items(), key=lambda item: (-item[1], item[0]))]}
 

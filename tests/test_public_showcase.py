@@ -39,11 +39,12 @@ def test_public_showcase_build_is_deterministic_and_allowlisted(tmp_path):
     content = (first / 'archive.js').read_text(encoding='ascii')
     data = json.loads(content.removeprefix('window.FOOTBOT_ARCHIVE=').removesuffix(';\n'))
     assert data['match_count'] == 1497
-    assert set(data) == {'schema','source','license','scope','snapshot_sha256','data_as_of','match_count','clubs','seasons','titles','prediction','domestic_predictions'}
-    assert data['schema'] == 2
+    assert set(data) == {'schema','source','license','scope','snapshot_sha256','data_as_of','match_count','clubs','seasons','titles','prediction','domestic_predictions','domestic_history'}
+    assert data['schema'] == 3
     assert data['prediction']['snapshot_sha256'] == data['snapshot_sha256']
     assert manifest['model_version'] == data['prediction']['version']
     assert set(data['domestic_predictions']) == set(manifest['domestic_models']) == {'en','es','de','it','fr'}
+    assert sum(len(x['seasons']) for x in data['domestic_history'].values()) == 24
     with pytest.raises(ValueError):
         build(first)
 
@@ -77,6 +78,8 @@ def test_public_showcase_browser_contract(tmp_path):
     assert 'id="pred-competition"' in html and 'id="pred-mode"' in html and 'id="pred-draw-card"' in html
     assert 'engine.winnerOnly(standard)' in js and 'pred-draw-card").hidden = decisive' in js
     for identifier in ('pred-explain-outcome','pred-drivers','pred-reference','pred-reliability','pred-team-comparison','pred-h2h','pred-brier'):
+        assert f'id="{identifier}"' in html
+    for identifier in ('league-code','league-season','league-table-body','league-club','league-venue','league-recent'):
         assert f'id="{identifier}"' in html
     assert 'engine.explain(model' in js and 'engine.meetings(model' in js
     assert 'innerHTML' not in js and 'fetch(' not in js and 'XMLHttpRequest' not in js

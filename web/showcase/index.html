@@ -15,7 +15,7 @@
   <a class="skip" href="#main">Skip to content</a>
   <header class="topbar">
     <a class="brand" href="#main"><span class="brand-mark" aria-hidden="true"><i></i></span><span>Foot<span class="accent">bot</span><small>European archive</small></span></a>
-    <nav aria-label="Main navigation"><a href="#predict">Predict</a><a href="#season">Season</a><a href="#results">Results</a><a href="#compare">Compare</a><a href="#champions">Champions</a></nav>
+    <nav aria-label="Main navigation"><a href="#predict">Predict</a><a href="#leagues">Leagues</a><a id="fixtures-nav" href="#fixtures" hidden>Fixtures</a><a href="#season">UCL</a><a href="#results">Results</a><a href="#compare">Compare</a><a href="#champions">Champions</a></nav>
     <a class="source-link" href="https://github.com/arnavVerma17/Footbot">Source code <span aria-hidden="true">↗</span></a>
   </header>
   <main id="main" class="shell">
@@ -86,6 +86,24 @@
             <p class="fineprint">Weights selected using chronological validation log loss. Neutral venue probabilities average both club orientations so swapping clubs leaves each club's chance unchanged. Test matches are retrospective, and earlier results update the club state before subsequent fixtures. Predictions use the last archived club state; this is not measured live accuracy or a qualification forecast.</p>
           </details>
         </div>
+      </section>
+
+      <section id="leagues" class="panel" aria-labelledby="league-title">
+        <div class="panel-heading controls-heading"><div><h2 id="league-title">Domestic league intelligence</h2><p class="muted" id="league-coverage"></p></div><div class="filters"><div class="field"><label for="league-code">League</label><select id="league-code"></select></div><div class="field"><label for="league-season">Archived season</label><select id="league-season"></select></div></div></div>
+        <div class="league-kpis" id="league-kpis"></div>
+        <div class="league-split">
+          <div class="league-table"><div class="panel-heading"><h3>Computed standings</h3><div class="field"><label for="league-search">Search standings</label><input type="search" id="league-search" placeholder="Club name"></div></div>
+            <div class="table-scroll" tabindex="0" aria-label="Domestic standings table"><table><thead><tr><th scope="col">#</th><th scope="col">Club</th><th scope="col">P</th><th scope="col">W</th><th scope="col">D</th><th scope="col">L</th><th scope="col">GF</th><th scope="col">GA</th><th scope="col">GD</th><th scope="col">Pts</th></tr></thead><tbody id="league-table-body"></tbody></table></div><p id="league-count" class="table-count" role="status"></p>
+          </div>
+          <aside class="league-focus"><div class="field"><label for="league-club">Club focus</label><select id="league-club"></select></div><div id="league-club-summary"></div><h3>Home vs away</h3><div id="league-venue" class="league-venue"></div><h3>Last five matches of season</h3><div id="league-recent" class="league-recent"></div></aside>
+        </div>
+        <p class="fineprint">Result-derived points only (3 for a win, 1 for a draw). Sorted by points, goal difference and goals scored; exact ties share a rank. Official deductions and competition-specific tie-breakers are not included. These are completed historical seasons, not current standings.</p>
+      </section>
+
+      <section id="fixtures" class="panel" aria-labelledby="fixtures-title" hidden>
+        <div class="panel-heading controls-heading"><div><h2 id="fixtures-title">Upcoming fixtures</h2><p class="muted">Separate provider schedule; never used as live model inputs.</p></div><div class="filters"><div class="field"><label for="fixtures-competition">Fixture competition</label><select id="fixtures-competition"></select></div><button type="button" id="fixtures-refresh">Check cached schedule</button></div></div>
+        <p id="fixtures-status" class="notice" role="status">Checking schedule availability…</p><div id="fixtures-list" class="fixtures-list"></div>
+        <p class="fineprint" id="fixtures-source" hidden></p>
       </section>
 
       <section id="season" class="season-grid" aria-label="Selected season">

@@ -1,4 +1,31 @@
-# Phase 30: Historical full-stack service - deployment candidate
+# Public backend: historical full-stack service
+
+## Phase 32 - Domestic season intelligence and upcoming fixture feed
+
+The owner confirmed provider-domain registration and public display permission for `https://footbot-historical.onrender.com`. This is an owner attestation, not independent confirmation of the provider account or plan. The current historical service is deployed at that address (v1.1.0, commit `8ce9de6`); [source CI](https://github.com/arnavVerma17/Footbot/actions/runs/53155440089) and [runtime CI](https://github.com/arnavVerma17/Footbot/actions/runs/53155439934) passed. Hosted browser checks verified all six competitions in both inference modes, seven readiness checks, and denied private routes. Render Free startup took about 80 seconds.
+
+Phase 32 prepares v1.2.0: the same six models, plus 24 domestic completed season views from 8,602 verified public results, including result-derived standings, win/draw rates, home/away PPG and last-five season results. Standings use points, goal difference and goals scored, with shared ranks on exact ties; missing sanctions/official tie-breakers are explicitly disclosed. `/api/public/league-season?competition=en&season=2024-25` exposes the same verified season data as the offline/hosted archive. No underlying model coefficients or training inputs change.
+
+Local validation: 25 focused tests passed, followed by all 108 isolated source-only tests and all five targeted Git safety checks. The generated runtime package passed exact verification (35 files, 825,648 bytes), and the loopback server completed application startup on port 8015. JavaScript syntax and automated browser-contract tests passed. Interactive visual QA was blocked by the browser tool's usage limit; real provider responses and the v1.2.0 hosted deployment remain unverified.
+
+`src/public_fixtures.py` adds a separate upcoming-fixture cache, not a live predictor. It is disabled by default including local previews and Pages. It can run only on the exact authorized Render hostname, with `FOOTBOT_PUBLIC_FIXTURES_ENABLED=true` and a dedicated `FOOTBOT_PUBLIC_FIXTURES_TOKEN`; private `FOOTBALL_DATA_TOKEN`/pipeline settings remain forbidden. The worker reads only the six fixed competition match endpoints over HTTPS, paces requests two seconds apart, waits at least 15 minutes between cycles, stops the cycle on HTTP 429 (respecting numeric Retry-After), caps raw bodies and rows, checks competition and response counts, and projects only upcoming scheduled/timed club matchups. No redirect, user-supplied URL, forced refresh, live score, raw response retention, persistent cache, external browser call or identity/forecast integration is permitted. Each competition reports fresh, stale, unavailable, waiting, expired or disabled independently. Expired (one hour) and past fixtures are hidden; the client can only re-read the cache. Provider names are rendered as text. The model readiness `live: false` remains intentional; `fixtures_enabled` reports the separate opt-in. A failed fixture fetch must not take historical predictions offline.
+
+Provider references checked for the candidate: [terms and attribution](https://www.football-data.org/about), [rate limits](https://docs.football-data.org/general/v4/policies.html), and [competition match endpoint](https://docs.football-data.org/general/v4/competition.html). Confirm active subscription scope for all six competitions before enabling. The free-plan server can sleep, so scheduled refreshes are best-effort when awake. The system is deliberately not a durable scheduler or prospective forecasting platform. Stop provider display and remove the credential if permission/subscription ends. Do not reuse previously chat-exposed keys; rotate and configure a new authorized key directly in the Render dashboard, never in Git, chat, command history or a browser bundle.
+
+### Phase 32 release sequence
+
+```cmd
+python -m src.source_release
+python -B -m src.public_runtime --output public-runtime-phase32
+python -B -m src.public_runtime --verify-only --output public-runtime-phase32
+cd public-runtime-phase32
+..\.venv\Scripts\python.exe -B -m src.public_api --check
+..\.venv\Scripts\python.exe -B -m src.public_api --local-port 8015
+```
+
+The new port allows the old 8014 preview to continue untouched. At `http://127.0.0.1:8015/readyz`, expect v1.2.0, eight historical checks, `live: false`, and `fixtures_enabled: false`. Verify all domestic season and club controls, offline and hosted UI, and the fixture-disabled message. Keep the previous deployment serving until source CI and Linux runtime CI both pass for the reviewed commit. After manually deploying that commit to the existing Free service, verify `/readyz`, prediction and league-season responses, and `/api/public/fixtures` disabled state/denials. Only then use the Render Environment dashboard to set both new fixture variables in one saved configuration (existing `PYTHON_VERSION` unchanged); do not expose or paste the token into chat. Deploy/restart, check readiness, allow the paced first refresh to complete, and inspect `/api/public/fixtures` for all six coverage states. Confirm attribution, timestamps, genuine provider responses, and no credentials/raw data in UI or logs. If any provider scope/authorization or real response validation fails, remove both fixture variables and redeploy historical-only. No Phase 32 deployment or provider-secret configuration is implied by local tests.
+
+## Phase 30: historical release design (deployment completed in Phase 31)
 
 The owner chose a historical portfolio demo first. This is a separate FastAPI application backed by the same six CC0-only models and archive as the offline Pages showcase. The original `app.py`, local provider integration, private prepared artifacts, live ledger, scheduler, tournament and other advanced private workspaces remain local. They are **not** made public by this service.
 
