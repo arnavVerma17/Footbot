@@ -31,6 +31,7 @@ SOURCE_TESTS = (
     "tests/test_security_audit.py::test_sql_query_structure_is_static",
     "tests/test_security_audit.py::test_secret_path_policy", "tests/test_web_contract.py", "tests/test_verify_container.py",
     "tests/test_source_release.py",
+    "tests/test_public_showcase.py",
     "tests/test_pipeline.py::test_expected_score", "tests/test_pipeline.py::test_poisson_pmf",
     "tests/test_pipeline.py::test_poisson_probabilities", "tests/test_pipeline.py::test_calculate_elo_dataframe",
     "tests/test_backtest.py::test_expanding_windows_do_not_overlap",
@@ -82,7 +83,7 @@ def allowed_source_path(name):
     p = PurePosixPath(name)
     if p.is_absolute() or str(p) != name or ".." in p.parts or "\\" in name or ":" in name or _blocked_path(name):
         return False
-    if name in ROOT_FILES or name == ".github/workflows/source-ci.yml":
+    if name in ROOT_FILES or name in {".github/workflows/source-ci.yml", ".github/workflows/pages-showcase.yml"}:
         return True
     if len(p.parts) == 4 and p.parts[:3] == ("data", "ucl", "raw"):
         return p.name in UCL_FILES

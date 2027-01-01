@@ -2,7 +2,15 @@
 
 A Python machine-learning project for pre-match probabilities across the Premier League, La Liga, Serie A, Bundesliga, and Ligue 1. The local historical dataset contains **18,011 matches from August 2015 to May 2025**. This project is an analytics experiment, not a live score or betting system.
 
-## Current milestone: Phase 22 - Source-only release preparation (v1.19.3)
+## Current milestone: Phase 25 - Owner-controlled static hosting gate (local)
+
+The owner supplied a successful Phase 24 offline recheck: 71 tests, all five targeted Git safety checks, 149 source candidates. Added an exact five-file static bundle verifier and a manually triggered, SHA-pinned GitHub Pages workflow for the intended main branch. Publication defaults off and requires successful source CI for the exact commit, verified bundle, and a separate Pages deployment job. Direct validation rejected altered and extra files; the workflow structure and restricted permissions passed local checks. No workflow run or Pages configuration has been created remotely yet. Complete the expanded source CI (73 tests expected) and manual Pages steps in [public showcase](PUBLIC_SHOWCASE.md).
+
+## Phase 24 - Public showcase preparation (local)
+
+Phase 23 published v1.19.3 at commit `875ad20` to the owner's public GitHub repository. The source-only GitHub Actions job completed successfully. Phase 24 prepares a separate five-file static UCL archive showcase using only the hash-verified CC0 snapshots, with historical season review, searchable standings/results, club comparison and title history. The full dashboard stays private; no model, provider key, domestic data, or Python server is included in the static output. Local deterministic build and browser interaction checks passed; the owner then reported all 71 tests passing. Public-host deployment remains pending. See [public showcase](PUBLIC_SHOWCASE.md) for scope, data review and next gates.
+
+## Phase 22 - Source-only release preparation (v1.19.3)
 
 Added an explicit Git candidate allowlist and source-only validation command (`python -m src.source_release`), including a read-only inventory mode. It copies only approved source and attributed Champions League snapshots into an isolated temporary directory and selects artifact-independent tests. Prepared a least-privilege GitHub Actions source-validation workflow with pinned official actions. The initial agent-side test execution was interrupted by an unknown telemetry request; the strengthened child isolation uses a minimal environment, temporary home and Python network restrictions, and no native Git-commit fixture. The owner subsequently completed the offline test gate. The prior prepared-artifact checks passed before these tools were added; no new GitHub publication or deployment has occurred. See [source release](SOURCE_RELEASE.md) for the separate publication and hosting gates.
 

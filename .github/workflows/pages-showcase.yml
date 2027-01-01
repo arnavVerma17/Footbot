@@ -1,0 +1,90 @@
+name: Footbot Pages showcase
+
+# No push/PR trigger: an explicit owner action is required to publish.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified static showcase to GitHub Pages
+        type: boolean
+        required: true
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: footbot-pages-showcase
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: ${{ github.repository == 'arnavVerma17/Footbot' && github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: read
+      actions: read
+      pages: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Require successful source CI for this exact commit before publishing
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          successful="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/source-ci.yml/runs" -f head_sha="$GITHUB_SHA" -f event=push -f status=success -f per_page=1 --jq '.total_count')"
+          if ! [[ "$successful" =~ ^[0-9]+$ ]] || (( successful < 1 )); then
+            echo "Source-only CI must pass for this exact main commit before publishing."
+            exit 1
+          fi
+      - name: Checkout reviewed source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Check source inventory without private files
+        run: python -m src.source_release --inventory-only
+      - name: Install only the archive configuration parser
+        run: |
+          python -m pip install --only-binary=:all: --no-deps PyYAML==6.0.4
+      - name: Build and verify the exact five-file static output
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m src.public_showcase --output "$RUNNER_TEMP/footbot-pages"
+          python -m src.public_showcase --verify-only --output "$RUNNER_TEMP/footbot-pages"
+          node --check "$RUNNER_TEMP/footbot-pages/app.js"
+          node --check "$RUNNER_TEMP/footbot-pages/archive.js"
+      - name: Verify Pages is configured (never enable it automatically)
+        if: ${{ inputs.publish }}
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+        with:
+          enablement: false
+      - name: Upload only the verified static directory
+        if: ${{ inputs.publish }}
+        uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+        with:
+          path: ${{ runner.temp }}/footbot-pages
+          retention-days: 1
+
+  deploy:
+    if: ${{ inputs.publish && github.repository == 'arnavVerma17/Footbot' && github.ref == 'refs/heads/main' }}
+    needs: build
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy verified artifact to Pages
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

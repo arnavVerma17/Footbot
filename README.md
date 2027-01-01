@@ -4,7 +4,7 @@
 
 Footbot estimates pre-match home-win, draw, and away-win probabilities using chronological match histories. It combines model benchmarking, interactive analytics, tournament simulation, and a prospective prediction ledger in a local FastAPI web application.
 
-**Current source candidate:** 1.19.3 (Phase 22 source-release preparation) · **Python:** 3.12 · **Status:** Historical research demo; local live data requires a provider token and validated coverage. A fresh vulnerability review remains outstanding; source publication and public hosting are separate decisions.
+**Published source:** 1.19.3 · **Python:** 3.12 · **Status:** Phase 25 local static deployment candidate. Historical research demo; local live data requires a provider token and validated coverage. A fresh backend vulnerability review remains outstanding; source publication and public hosting are separate decisions.
 
 ## What it can do
 
@@ -41,7 +41,9 @@ The public repository includes source code and the attributed CC0 Champions Leag
 
 ### Check the source without private artifacts
 
-After installing `requirements-dev.txt`, the source-only release command described in [source release](docs/SOURCE_RELEASE.md) checks a temporary copy containing only allowed Git candidates. It runs a synthetic/CC0-archive test subset without using private datasets, private models or a provider token. The full pytest suite and the prepared Docker build still require authorized local historical artifacts. Run the inventory-only mode first (`python -m src.source_release --inventory-only`). The owner's successful offline validation reported 68 passing source-only tests, with all five targeted Git safety checks passing. The included GitHub Actions workflow is prepared for source-only checks, not a hosted deployment; it has not yet run remotely.
+Phases 24–25 prepare a separate [static Champions League showcase](docs/PUBLIC_SHOWCASE.md). It uses only verified CC0 historical data and has no live API, trained-model inference or domestic inputs. Build locally with `python -m src.public_showcase` (new or empty output), verify with `python -m src.public_showcase --verify-only`, then preview `public-showcase/` on loopback port 8010. The manually triggered Pages workflow defaults to build verification without upload, and publication requires successful source CI for the exact main commit. The main prediction application and its hosting gates remain separate. The showcase is not yet publicly deployed.
+
+After installing `requirements-dev.txt`, the source-only release command described in [source release](docs/SOURCE_RELEASE.md) checks a temporary copy containing only allowed Git candidates. It runs a synthetic/CC0-archive test subset without using private datasets, private models or a provider token. The full pytest suite and the prepared Docker build still require authorized local historical artifacts. Run the inventory-only mode first (`python -m src.source_release --inventory-only`). Phase 23's offline validation reported 68 passing source-only tests, all five targeted Git safety checks passed, and GitHub Actions passed for the published commit. Phase 24's offline recheck passed 71 source-only tests. Phase 25 adds two regression tests and the updated suite is pending a complete rerun; source validation is not a hosted deployment.
 
 ### Windows PowerShell
 
@@ -220,4 +222,4 @@ flowchart LR
 
 ## Roadmap
 
-Next: finish the [source-release preparation](docs/SOURCE_RELEASE.md) by reviewing the allowed files, committing locally, confirming token rotation and obtaining explicit approval before publication. The offline source-only test gate passed; remote CI remains unverified. Separately, complete the [hosting release checklist](docs/RELEASE_CHECKLIST.md), verify provider access for all six competitions, validate the prepared Docker build and browser experience, and clarify data-use rights. Collect sufficient independently settled prospective forecasts before changing the models or claiming live performance. Neither source-code publication nor hosted deployment is performed by the release checks.
+Next: complete the [public showcase](docs/PUBLIC_SHOWCASE.md) offline validation, review its static bundle, and obtain approval before public hosting. The Phase 23 source release and CI passed. Separately, complete the [hosting release checklist](docs/RELEASE_CHECKLIST.md), verify provider access for all six competitions, validate the prepared Docker build and browser experience, and clarify data-use rights. Collect sufficient independently settled prospective forecasts before changing the models or claiming live performance. Neither source-code publication nor hosted deployment is performed by the release checks.

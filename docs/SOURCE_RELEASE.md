@@ -1,5 +1,7 @@
 # Phase 22 — Source-only release preparation
 
+Phase 23 follow-up: the owner pushed commit `875ad20` to public `main`. The [source-only GitHub Actions run](https://github.com/arnavVerma17/Footbot/actions/runs/53106702628) completed successfully, and its log reported 142 source candidates and exit code 0. This document records Phase 22 preparation; subsequent changes and the separate static showcase are covered in [public showcase](PUBLIC_SHOWCASE.md). No live backend deployment has been certified.
+
 The current local source candidate is Footbot v1.19.3. The public GitHub `main` branch was independently checked and still pointed to commit `214ec17` (Phase 13) at the time of this review. The newer work is local. The source release and a hosted, trained-model demo are two different deliverables.
 
 ## What the public source should include

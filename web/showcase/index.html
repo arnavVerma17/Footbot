@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'">
+  <title>Footbot | European archive</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="archive.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <a class="brand" href="#main"><span class="brand-mark" aria-hidden="true"><i></i></span><span>Foot<span class="accent">bot</span><small>European archive</small></span></a>
+    <nav aria-label="Main navigation"><a href="#season">Season</a><a href="#results">Results</a><a href="#compare">Compare</a><a href="#champions">Champions</a></nav>
+    <a class="source-link" href="https://github.com/arnavVerma17/Footbot">Source code <span aria-hidden="true">↗</span></a>
+  </header>
+  <main id="main" class="shell">
+    <div class="hero-heading">
+      <div><p class="eyebrow"><span class="dot" aria-hidden="true"></span> Historical archive</p><h1>Champions League.</h1><p class="subtitle">Explore completed seasons, results and club records from the open football archive.</p></div>
+      <div class="field season-control"><label for="season-select">Season</label><select id="season-select" disabled></select></div>
+    </div>
+    <noscript><p class="notice">Enable JavaScript to explore the static archive. No external connection is required.</p></noscript>
+    <p id="load-status" class="notice" role="status">Loading verified archive…</p>
+    <div id="dashboard" hidden>
+      <section class="archive-stats" aria-label="Archive totals">
+        <div class="metric"><span>Completed seasons</span><strong id="count-seasons">—</strong></div>
+        <div class="metric"><span>Matches in archive</span><strong id="count-matches">—</strong></div>
+        <div class="metric"><span>Clubs</span><strong id="count-clubs">—</strong></div>
+        <div class="metric"><span>Snapshot through</span><strong class="date" id="data-as-of">—</strong></div>
+      </section>
+
+      <section id="season" class="season-grid" aria-label="Selected season">
+        <article class="panel final-card">
+          <div class="panel-heading"><div><p class="eyebrow">Season review</p><h2 id="season-heading">—</h2></div><span class="tag">Completed</span></div>
+          <div class="pitch"><div class="pitch-outline" aria-hidden="true"><i></i></div><span class="final-label">Final • <span id="final-date">—</span></span><div class="final-score"><div><span class="club-initial" id="home-initial" aria-hidden="true"></span><strong id="final-home">—</strong></div><div class="score"><strong id="final-score">—</strong><small id="final-detail">—</small></div><div><span class="club-initial" id="away-initial" aria-hidden="true"></span><strong id="final-away">—</strong></div></div><div class="winner"><span>Champion</span><strong id="season-winner">—</strong></div></div>
+          <div class="season-foot"><span>Matches <strong id="season-matches">—</strong></span><span>Clubs <strong id="season-clubs">—</strong></span><span id="season-dates">—</span></div>
+        </article>
+        <article class="panel leaders-card"><div class="panel-heading"><div><p class="eyebrow">2015–16 to 2025–26</p><h2>Title leaders</h2></div></div><div id="title-leaders" class="leader-list"></div><p class="fineprint">Titles in this archive only, not all-time UEFA totals.</p></article>
+      </section>
+
+      <section class="panel table-panel" aria-labelledby="standing-title">
+        <div class="panel-heading controls-heading"><div><h2 id="standing-title">Stage performance</h2><p class="muted" id="standing-note">—</p></div><div class="filters"><div class="field" id="group-field" hidden><label for="group-select">Group</label><select id="group-select"></select></div><div class="field"><label for="standing-search">Find a club</label><input id="standing-search" type="search" placeholder="Club name" class="search"></div></div></div>
+        <div class="table-scroll" tabindex="0" aria-label="Stage performance table"><table><thead><tr><th scope="col">#</th><th scope="col">Club</th><th scope="col" id="group-column" hidden>Group</th><th scope="col">P</th><th scope="col">W</th><th scope="col">D</th><th scope="col">L</th><th scope="col">GF</th><th scope="col">GA</th><th scope="col">GD</th><th scope="col">Pts</th></tr></thead><tbody id="standing-body"></tbody></table></div><p class="table-count" id="standing-count" aria-live="polite"></p>
+      </section>
+
+      <section id="results" class="panel table-panel" aria-labelledby="results-title">
+        <div class="panel-heading controls-heading"><div><h2 id="results-title">Match results</h2><p class="muted">Full-time scores include extra time when played.</p></div><div class="filters"><div class="field"><label for="stage-select">Stage</label><select id="stage-select"></select></div><div class="field"><label for="match-search">Filter clubs</label><input id="match-search" type="search" placeholder="Club name" class="search"></div></div></div>
+        <div class="table-scroll" tabindex="0" aria-label="Match results table"><table><thead><tr><th scope="col">Date</th><th scope="col">Stage</th><th scope="col">Home</th><th scope="col">Score</th><th scope="col">Away</th><th scope="col">Decider</th></tr></thead><tbody id="match-body"></tbody></table></div><div class="pager"><p class="table-count" id="match-count" aria-live="polite"></p><div><button type="button" id="prev-page">Previous</button><button type="button" id="next-page">Next</button></div></div>
+      </section>
+
+      <section id="compare" class="panel compare-panel" aria-labelledby="compare-title">
+        <div class="panel-heading controls-heading"><div><h2 id="compare-title">Club comparison</h2><p class="muted">All archived main-tournament matches, 90-minute outcomes.</p></div><div class="filters"><div class="field"><label for="club-a">Club A</label><select id="club-a"></select></div><div class="field"><label for="club-b">Club B</label><select id="club-b"></select></div></div></div>
+        <p id="compare-message" class="muted" role="status"></p><div class="comparison"><div class="compare-club" id="compare-a"></div><div class="compare-centre" id="compare-centre"></div><div class="compare-club" id="compare-b"></div></div><h3 class="comparison-subtitle">Head-to-head results</h3><div id="meetings" class="meeting-list"></div>
+      </section>
+
+      <section id="champions" class="panel table-panel" aria-labelledby="champions-title"><div class="panel-heading"><div><h2 id="champions-title">Champions by season</h2><p class="muted">Main tournament history covered by this snapshot.</p></div></div><div class="table-scroll" tabindex="0" aria-label="Champions by season table"><table><thead><tr><th scope="col">Season</th><th scope="col">Champion</th><th scope="col">Final opponent</th><th scope="col">Final score</th></tr></thead><tbody id="champions-body"></tbody></table></div></section>
+    </div>
+    <footer><div><strong>Footbot</strong><p>Historical showcase only. No live scores or predictive model is served here.</p></div><div><a href="https://github.com/openfootball/champions-league">Data: OpenFootball (CC0-1.0)</a><p>Main tournament; qualifying rounds excluded. Unofficial project.</p></div></footer>
+  </main>
+</body>
+</html>
