@@ -1,5 +1,24 @@
 # Public backend: historical full-stack service
 
+## Phase 36 - Multi-page dashboard (v1.6.0 candidate, not deployed)
+
+Public navigation now serves fixed pages rather than anchor sections in one document: `/`, `/predict`, `/leagues`, `/leagues/en`, `/leagues/es`, `/leagues/de`, `/leagues/it`, `/leagues/fr`, `/champions-league`, `/teams`, `/fixtures`, `/tactics`, `/tournaments`, `/models`, `/monitoring`. The generated HTML includes only the relevant workspace; shared assets use absolute same-origin paths. `/index.html` remains an overview alias. Known legacy hosted hashes redirect to their corresponding workspace. Arbitrary paths and write methods remain denied. The static showcase keeps its separate single-page files.
+
+`GET /api/public/team-intelligence?competition=en&home=...&away=...` returns archived profiles, matching head-to-head totals and all archived Elo ratings for one verified competition, with snapshot identity and cutoff. It rejects unknown or identical clubs and does not return model weights or provider state. The page is separate from UCL history and does not imply a shared cross-competition Elo scale or current form.
+
+Run validation in the owner's disconnected environment (the agent's local preflight encountered an unauthorized outbound telemetry request):
+
+```cmd
+python -m src.source_release
+python -m src.public_runtime --output public-runtime-phase36
+python -m src.public_runtime --output public-runtime-phase36 --verify-only
+cd public-runtime-phase36
+..\.venv\Scripts\python.exe -B -m src.public_api --check
+..\.venv\Scripts\python.exe -B -m src.public_api --local-port 8019
+```
+
+Use a new empty output directory, stop on any error, and keep the final terminal open while using `http://127.0.0.1:8019/`. Verify all pages, direct deep-link loads, browser back/forward, models, table filters, simulations, team comparisons, error and disabled fixture states, viewport widths and keyboard navigation. The 15-page layout, full regression and Linux CI are unverified; publication is blocked until validation and explicit approval.
+
 ## Phase 33 - Fixture-linked historical predictions and model performance
 
 v1.3.0 (local release candidate) adds no provider requests, results, credentials, dependencies or databases. The owner selected fixture-linked historical predictions and performance first; completed-result feature use and forecast/result history permission are not confirmed. The existing schedule credential, domain, request pacing and in-memory expiry remain unchanged. The approved public display scope does not establish permission for durable result retention or model training from provider data. See [provider terms](https://www.football-data.org/about) and [API policies](https://docs.football-data.org/general/v4/policies.html).
@@ -55,6 +74,31 @@ The owner chose a historical portfolio demo first. This is a separate FastAPI ap
 **Phase 29 evidence:** owner verified 98 isolated source tests, the Git safety inventory, commit `62f6580`, and seven startup checks on `/readyz` (version 1.0.0, `live: false`).
 
 **Phase 30 evidence:** the generated 34-file `public-runtime-phase30` package passed exact source verification (798,124 bytes). The local isolated package preflight with the existing Python environment returned version 1.1.0, `ready: true`, `live: false`, seven checks and seven UI files. The owner ran all 102 source-only tests successfully and the targeted Git safety checks passed. After restarting the Phase 30 server, browser QA verified actual FastAPI inference on all six competitions in both outcome modes (12 combinations), integer-display probability sums of 100%, five explanation effects and two matchup profiles per prediction, neutral-venue swap symmetry, and identical-team rejection. At the tested mobile width (375 CSS pixels of usable document space), the document and prediction section did not overflow; no browser warnings/errors were observed. The automated DOM lifecycle regression covers failed, superseded and retried requests. The separate Linux runtime CI audit and actual public deployment remain pending. No live-provider access is included.
+
+## Phase 35 - Tactical scenarios, tournament lab and retrospective monitoring
+
+Public API v1.5.0 packages `src/public_scenarios.py` with the same verified historical data and no additional installed packages. It serves a separate eight-file hosted UI bundle and four exact read-only routes:
+
+| Route | Parameters |
+| --- | --- |
+| `/api/public/score-scenario` | competition, home, away; optional neutral, home_intensity, away_intensity (80/90/100/110/120) |
+| `/api/public/knockout` | comma-separated distinct 4/8/16 club indices in the snapshot-specific sorted UCL list, snapshot SHA; optional trials (250/500/1000), seed (unsigned 32-bit) |
+| `/api/public/league-simulation` | season (verified modern-format archive), snapshot SHA; optional trials, seed as above |
+| `/api/public/monitoring` | competition |
+
+Scoreline probabilities are independent Poisson distributions, computed on 0–16 goals and renormalized; the chronological evaluation separately uses the exact observed joint-score log probability and mean absolute goal error. The goal-rate heuristic uses a trailing 12-match form, eight pseudo-matches of competition prior, non-neutral scoring-share shrinkage and bounded rates (0.15–5). Test-day state excludes all results on that date. It does not use current players, injuries or shot-level xG. Intensity controls are explained as hypothetical multipliers only. The knockout simulation combines Poisson aggregate and extra-time probabilities before sampling seeded trials; its sample bracket is one trial, not a forecast of exact scorelines. The league-stage simulation freezes all model input data before the selected season, then uses its fixture identities without target-season scores and reports top-8/play-off/elimination shares (simplified tiebreaks). Bounded trials are Monte Carlo estimates, not exact probabilities. A dedicated 20-global/12-peer per-minute simulation budget, overall API limits, read-only route allowlist, exact snapshot binding, bounded query/data values and stale-response cancellation remain in force.
+
+The historical monitoring view compares fixed training-reference feature histograms (quartile-derived bucket boundaries; total variation 0 to 1) and per-season held-out model metrics. This is retrospective and sample size is disclosed; no threshold was calibrated for claiming actionable drift. Current team states and provider result history are still deliberately absent.
+
+Local isolated runtime: `python -B -m src.public_runtime --output public-runtime-phase35-r2` (corrected package already packed and exact-byte verified: 41 files, 901,731 bytes). `--check` in that directory passed 11 readiness checks without starting a listener. The owner's offline source regression passed 114 tests and all five targeted Git safety checks. The remaining browser/HTTP preview can be started in a verified egress-isolated environment using `..\.venv\Scripts\python.exe -B -m src.public_api --local-port 8018` from the corrected package directory; stop it when finished. Require both Phase 34/35 browser/HTTP validation, source safety review, exact-commit CI, advisory audit and Free host resource checks before deploying. No credentials, cloud settings, provider requests or private endpoints were changed.
+
+## Phase 34 - Public workstation and model lab
+
+The v1.4.0 candidate builds a workstation skin into the existing seven-file **server** bundle (the Pages bundle remains separate). `src/public_model_lab.py` fits six additional vector-valued gradient-boosted stump models, each with 24 bounded rounds using multiclass softmax residuals, fixed shrinkage and training-feature quantile splits. A logistic/tree probability ensemble is selected from tree weights 0.25/0.5/0.75 on the same earlier validation slice. The validation recommendation compares the original logistic, boosted and ensemble models on three-way log loss, not the test slice. The models use precisely the existing Elo/form features, training/test windows, same-day leakage protection and frozen club states. No external numerical dependency or serialized private-model artifact is loaded. These are **new public-safe equivalents**, not the private XGBoost/Random Forest models or a measured accuracy improvement everywhere.
+
+- `/api/public/predict` now accepts optional `model=logistic|boosted|ensemble` (default logistic); selections and snapshot/version are checked by the browser. All use 32 probability-space feature coalitions, including neutral swap averaging and conditional non-draw inference. `/api/public/model-lab?competition=...` returns only comparison metadata and historical metrics, not fitted tree values or private team states.
+- The hosted model selector and Model Lab support both three-way and winner-only views, validation recommendation, held-out sample counts, accuracy, log loss and Brier scores. Existing Performance and linked fixture estimates continue using logistic models to preserve previous contracts; their metrics are not mixed with alternative models. No current-form or prospective accuracy claims.
+- The final local exact-runtime candidate was built with `python -B -m src.public_runtime --output public-runtime-phase34-final` and `--verify-only --output public-runtime-phase34-final` (38 files, 858,837 bytes). Start its isolated preview from that directory with `..\.venv\Scripts\python.exe -B -m src.public_api --local-port 8017` only after the unexpected telemetry issue is resolved. Production retains its existing packaging/start command and authorized fixture settings. A nine-check startup gate and explicit alternate-model HTTP smoke tests run in CI. Require exact-commit source/runtime CI and successful resource/readiness verification before updating Render.
 
 ## Runtime boundary
 

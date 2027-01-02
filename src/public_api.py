@@ -18,16 +18,23 @@ from urllib.parse import parse_qsl
 from fastapi import FastAPI, HTTPException, Request
 from starlette.responses import JSONResponse, Response
 
-from src.public_guard import ASSET_PATHS, PublicGuard
+from src.public_guard import ASSET_PATHS, PAGE_PATHS, PublicGuard
+from src.public_views import render_pages
 from src.public_fixtures import DOMAIN, FixtureFeed
 from src.public_insights import explanation, meetings, fixture_link
+from src.public_model_lab import variants, public_metadata
+from src.public_scenarios import (INTENSITIES, TRIALS, bracket, league_options, league_simulation,
+    monitoring, prepare_goals, score_scenario)
+from src.public_domestic import load_league
+from src.ucl.data import load_snapshot
 from src.public_showcase import OUTPUT_FILES, TEMPLATE, _expected_bundle, archive_script, digest
 
-API_VERSION = "1.3.0"
+API_VERSION = "1.6.0"
 SCOPE = "Archived model inputs only; not current team form, live scores, or qualification forecasts."
 MEDIA = {"index.html":"text/html", "style.css":"text/css", "app.js":"text/javascript",
          "prediction.js":"text/javascript", "archive.js":"text/javascript", "server-prediction.js":"text/javascript",
-         "build-manifest.json":"application/json"}
+         "scenario-labs.js":"text/javascript", "build-manifest.json":"application/json",
+         **{name:"text/html" for name in PAGE_PATHS.values()}}
 
 
 @dataclass(frozen=True)
@@ -79,9 +86,12 @@ class Resources:
     domestic_history: dict
     archive_summary: dict
     checks: tuple[str, ...]
+    model_lab: dict
+    scenarios: dict
+    league_schedules: dict
 
 
-def server_bundle(assets, data):
+def server_bundle(assets, data, model_lab, scenarios, schedules):
     """Same-origin UI with no client-side fitted weights or team feature state."""
     hosted = dict(assets)
     html = hosted["index.html"]
@@ -97,13 +107,41 @@ def server_bundle(assets, data):
             raise ValueError("Unexpected public HTML template")
         html = html.replace(old, new)
     hosted["index.html"] = html
+    # The public showcase remains unchanged on Pages. Only the hosted shell
+    # receives the desktop workstation layout and model-selection controls.
+    for old, new in (
+        (b'<small>European archive</small>', b'<small>Football analytics</small>'),
+        (b'<h1>Match intelligence.</h1>', b'<h1>Match lab</h1>'),
+        (b'<a href="#performance">Performance</a>', b'<a href="#model-lab">Model lab</a><a href="#performance">Performance</a>'),
+        (b'<a href="#leagues">Leagues</a>', b'<a href="#score-lab">Tactics &amp; scores</a><a href="#tournament-lab">Tournament lab</a><a href="#monitor-lab">Monitoring</a><a href="#leagues">Leagues</a>'),
+        (b'<script src="app.js" defer></script>', b'<script src="app.js" defer></script>\n  <script src="scenario-labs.js" defer></script>'),
+        (b'Out-of-sample historical tests across six competitions.', b'Original logistic-model historical tests across six competitions. For other models, see Model lab.'),
+        (b'Current schedule with optional archived-model predictions for linked clubs.', b'Current schedule with optional archived logistic-model estimates for linked clubs.'),
+        (b'<div class="prediction-controls">', b'<div class="field model-picker"><label for="pred-model">Prediction model</label><select id="pred-model"></select></div><div class="prediction-controls">'),
+        (b'<section id="performance"', (TEMPLATE / "model-lab.html").read_bytes()+b'<section id="performance"'),
+        (b'<section id="leagues"', (TEMPLATE / "scenario-labs.html").read_bytes()+b'<section id="leagues"'),
+    ):
+        if html.count(old) != 1:
+            raise ValueError("Unexpected workstation template")
+        html = html.replace(old,new)
+    hosted["index.html"] = html
+    hosted["style.css"] += b"\n"+(TEMPLATE/"workstation.css").read_bytes()
     catalog = deepcopy(data)
     for model in [catalog["prediction"], *(item["model"] for item in catalog["domestic_predictions"].values())]:
         for key in ("weights", "columns", "head_to_head"):
             del model[key]
         model["teams"] = dict.fromkeys(model["teams"])
+    catalog["model_lab"] = {code:public_metadata(lab) for code,lab in model_lab.items()}
+    # UI receives only descriptive catalog metadata. Actual goal states and
+    # preseason schedules are retained server-side.
+    catalog["scenario_lab"] = {"intensities":list(INTENSITIES),"trials":list(TRIALS),
+        "league_seasons":[{"season":season,"rating_cutoff":option["rating_cutoff"],"fixtures":len(option["fixtures"])} for season,option in schedules.items()],
+        "goal_reports":{code:item["report"] for code,item in scenarios.items()},
+        "tournament_defaults":scenarios["ucl"]["defaults"],"tournament_clubs":sorted(data["prediction"]["teams"])}
     hosted["archive.js"] = archive_script(catalog)
     hosted["server-prediction.js"] = (TEMPLATE / "server-prediction.js").read_bytes()
+    hosted["scenario-labs.js"] = (TEMPLATE / "scenario-labs.js").read_bytes()
+    hosted.update(render_pages(html, data))
     manifest = json.loads(hosted.pop("build-manifest.json"))
     manifest.update(scope="Historical CC0 archive and server-only predictions; optional domain-gated fixture feed; no private data",
                     inference="server", api_version=API_VERSION,
@@ -128,8 +166,21 @@ def load_resources():
                       "matches":data["match_count"], "model":data["prediction"]}, **data["domestic_predictions"]}
     if set(models) != {"ucl","en","es","de","it","fr"}:
         raise ValueError("Expected six competitions")
-    assets = server_bundle(assets, data)
-    checks = ["verified CC0 archive and seven-file server UI bundle"]
+    model_lab = {};scenarios={};schedules={}
+    for code,item in models.items():
+        rows = load_snapshot()[0] if code=="ucl" else load_league(code)[0]
+        model_lab[code] = variants(rows,item["model"])
+        state,report=prepare_goals(rows,item["model"]["report"]["test_seasons"])
+        if set(state.form)!=set(item["model"]["teams"]) or report["matches"]!=item["model"]["report"]["test"]["matches"]:
+            raise ValueError("Goal model/archive disagreement")
+        scenarios[code]={"state":state,"report":report,"monitor":monitoring(rows,model_lab[code])}
+        if code=="ucl":
+            schedules=league_options(rows,item["model"]["report"]["validation_season"])
+            current={m[k] for m in rows if m["season"]==rows[-1]["season"] for k in ("home","away")}
+            ranked=sorted(current,key=lambda club:(-item["model"]["teams"][club]["elo"],club))
+            scenarios[code]["defaults"]={str(n):ranked[:n] for n in (4,8,16)}
+    assets = server_bundle(assets, data, model_lab, scenarios, schedules)
+    checks = ["verified CC0 archive and distinct, allowlisted public workspaces"]
     domestic = data["domestic_history"]
     if set(domestic) != set(models)-{"ucl"} or any(
         item["license"] != "CC0-1.0" or item["snapshot_sha256"] != models[code]["model"]["snapshot_sha256"]
@@ -152,9 +203,35 @@ def load_resources():
                     if not math.isclose(reconstructed,p[k],abs_tol=1e-12):
                         raise ValueError("Public explanation failed additive check")
         checks.append(f"{code}: three-way and conditional inference plus explanation")
+    for code,lab in model_lab.items():
+        for key,model in lab["models"].items():
+            if key == "logistic":
+                continue
+            home,away=list(model["teams"])[:2]
+            for neutral in (False,True):
+                for decisive in (False,True):
+                    result=explanation(model,home,away,neutral,decisive)
+                    p=result["probabilities"]
+                    if (not math.isclose(sum(p),1,abs_tol=1e-12) or any(not math.isfinite(v) or not 0<=v<=1 for v in p)
+                            or any(not math.isclose(p[k],result["reference"][k]+sum(c["values"][k] for c in result["contributions"]),abs_tol=1e-12) for k in range(3))):
+                        raise ValueError("Model lab inference failed")
+    checks.append("six boosted models and six validated ensembles; normalized probabilities and additive explanations")
+    for code,item in scenarios.items():
+        home,away=list(item["state"].form)[:2]
+        sample=score_scenario(item["state"],home,away,True,110,90)
+        if not math.isclose(sum(sample["probabilities"]),1,abs_tol=1e-12) or not math.isclose(sum(r["probability"] for r in sample["top_scorelines"])+sample["other_score_probability"],1,abs_tol=1e-12):
+            raise ValueError("Invalid score scenario")
+        if sum(r["matches"] for r in item["monitor"]["seasons"])!=item["report"]["matches"]:
+            raise ValueError("Invalid retrospective monitoring slice")
+    checks.append("six chronological scoreline evaluations and retrospective monitoring reports")
+    trial=bracket(scenarios["ucl"]["state"],scenarios["ucl"]["defaults"]["4"],250,42)
+    league_trial=league_simulation(next(iter(schedules.values())),250,42)
+    if not math.isclose(sum(r["champion"] for r in trial["results"]),1) or not math.isclose(sum(r["top8"] for r in league_trial["results"]),8) or not math.isclose(sum(r["playoff"] for r in league_trial["results"]),16):
+        raise ValueError("Invalid tournament simulations")
+    checks.append("bounded UCL knockout and historical 36-club league-stage simulations")
     return Resources(assets, models, {s["season"]:s for s in data["seasons"]}, domestic,
                      {"seasons":len(data["seasons"]), "matches":data["match_count"], "clubs":len(data["clubs"]),
-                      "data_as_of":data["data_as_of"], "titles":data["titles"]}, tuple(checks))
+                      "data_as_of":data["data_as_of"], "titles":data["titles"]}, tuple(checks), model_lab, scenarios, schedules)
 
 
 def query(request, required=(), optional=()):
@@ -216,7 +293,7 @@ def create_app(config=None):
         h, a = team(model,home), team(model,away)
         result = explanation(model,home,away,neutral,mode=="decisive")
         return {"competition":code, "home":home, "away":away, "neutral":neutral, "mode":mode,
-                "model_version":model["version"], "data_as_of":model["data_as_of"], "snapshot_sha256":model["snapshot_sha256"],
+                "model":model.get("kind","logistic"), "model_version":model["version"], "data_as_of":model["data_as_of"], "snapshot_sha256":model["snapshot_sha256"],
                 "classes":model["classes"], **result, "home_context":h, "away_context":a, "head_to_head":meetings(model,home,away),
                 "scope":SCOPE, "conditional_note":"Conditional on a decisive 90-minute result, not extra time or penalties." if mode=="decisive" else None}
 
@@ -255,6 +332,54 @@ def create_app(config=None):
         return {"competition":params["competition"], "label":item["label"], "model":model["label"], "version":model["version"],
                 "snapshot_sha256":model["snapshot_sha256"], "data_as_of":model["data_as_of"], "report":model["report"], "scope":SCOPE}
 
+    @app.get("/api/public/model-lab")
+    async def model_lab(request: Request):
+        p=query(request,required=("competition",))
+        get_model(p["competition"])
+        return {"competition":p["competition"],**public_metadata(resources().model_lab[p["competition"]]),"scope":SCOPE}
+
+    @app.get("/api/public/score-scenario")
+    async def score_lab(request: Request):
+        p=query(request,required=("competition","home","away"),optional=("neutral","home_intensity","away_intensity"))
+        code=p["competition"];model=get_model(code)["model"];item=resources().scenarios[code]
+        h,a=p["home"],p["away"];neutral=p.get("neutral","false");hi=p.get("home_intensity","100");ai=p.get("away_intensity","100")
+        if neutral not in ("true","false") or hi not in map(str,INTENSITIES) or ai not in map(str,INTENSITIES):
+            raise HTTPException(422,"Invalid scenario settings.")
+        try: result=score_scenario(item["state"],h,a,neutral=="true",int(hi),int(ai))
+        except ValueError: raise HTTPException(422,"Choose distinct archived clubs and bounded scenario settings.") from None
+        return {"competition":code,"home":h,"away":a,"neutral":neutral=="true","home_intensity":int(hi),"away_intensity":int(ai),
+                "snapshot_sha256":model["snapshot_sha256"],"data_as_of":model["data_as_of"],"evaluation":item["report"],**result}
+
+    def simulation_settings(p):
+        trials,seed=p.get("trials","500"),p.get("seed","42")
+        if trials not in map(str,TRIALS) or not re.fullmatch(r"0|[1-9][0-9]{0,9}",seed) or int(seed)>2**32-1:
+            raise HTTPException(422,"Invalid simulation budget or seed.")
+        return int(trials),int(seed)
+
+    @app.get("/api/public/knockout")
+    async def knockout_lab(request: Request):
+        p=query(request,required=("clubs","snapshot"),optional=("trials","seed"))
+        model=get_model("ucl")["model"];snapshot=model["snapshot_sha256"];names=sorted(model["teams"])
+        if p["snapshot"]!=snapshot or not re.fullmatch(r"(?:0|[1-9][0-9]{0,2})(?:,(?:0|[1-9][0-9]{0,2})){3,15}",p["clubs"]):
+            raise HTTPException(422,"Invalid bracket selection or snapshot.")
+        ids=[int(i) for i in p["clubs"].split(",")];trials,seed=simulation_settings(p)
+        if len(ids) not in (4,8,16) or len(set(ids))!=len(ids) or any(i>=len(names) for i in ids):
+            raise HTTPException(422,"Choose 4, 8 or 16 distinct archived clubs.")
+        return {"snapshot_sha256":snapshot,"data_as_of":model["data_as_of"],**bracket(resources().scenarios["ucl"]["state"],[names[i] for i in ids],trials,seed)}
+
+    @app.get("/api/public/league-simulation")
+    async def league_sim_lab(request: Request):
+        p=query(request,required=("season","snapshot"),optional=("trials","seed"));trials,seed=simulation_settings(p)
+        model=get_model("ucl")["model"];option=resources().league_schedules.get(p["season"])
+        if not option or p["snapshot"]!=model["snapshot_sha256"]:
+            raise HTTPException(422,"Unknown historical league-stage schedule or snapshot.")
+        return {"season":p["season"],"snapshot_sha256":model["snapshot_sha256"],**league_simulation(option,trials,seed)}
+
+    @app.get("/api/public/monitoring")
+    async def monitor_lab(request: Request):
+        p=query(request,required=("competition",));code=p["competition"];model=get_model(code)["model"]
+        return {"competition":code,"data_as_of":model["data_as_of"],"snapshot_sha256":model["snapshot_sha256"],**resources().scenarios[code]["monitor"]}
+
     @app.get("/api/public/team")
     async def team_profile(request: Request):
         p = query(request, required=("competition","club"))
@@ -262,11 +387,30 @@ def create_app(config=None):
         model = item["model"]
         return {"competition":p["competition"],"club":p["club"],"data_as_of":model["data_as_of"],"context":team(model,p["club"]),"scope":SCOPE}
 
+    @app.get("/api/public/team-intelligence")
+    async def team_intelligence(request: Request):
+        p = query(request, required=("competition","home","away"))
+        model = get_model(p["competition"])["model"]
+        home, away = p["home"], p["away"]
+        h, a = team(model, home), team(model, away)
+        if home == away:
+            raise HTTPException(422, "Choose two distinct archived clubs.")
+        ranked = sorted(model["teams"].items(), key=lambda pair: (-pair[1]["elo"], pair[0]))
+        ratings = [{"club":name,"elo":record["elo"],"games":record["games"],"last_seen":record["last_seen"]}
+                   for name,record in ranked]
+        return {"competition":p["competition"],"home":home,"away":away,"data_as_of":model["data_as_of"],
+                "snapshot_sha256":model["snapshot_sha256"],"home_context":h,"away_context":a,
+                "head_to_head":meetings(model,home,away),"ratings":ratings,"scope":SCOPE}
+
     @app.get("/api/public/predict")
     async def match(request: Request):
-        p = query(request, required=("competition","home","away"),optional=("neutral","mode"))
+        p = query(request, required=("competition","home","away"),optional=("neutral","mode","model"))
         item = get_model(p["competition"])
-        model = item["model"]
+        model_key=p.get("model","logistic")
+        lab=resources().model_lab[p["competition"]]
+        if model_key not in lab["models"]:
+            raise HTTPException(422,"Unknown historical model.")
+        model=lab["models"][model_key]
         home, away, venue, mode = p["home"], p["away"], p.get("neutral","false"), p.get("mode","standard")
         if home == away or venue not in ("true","false") or mode not in ("standard","decisive"):
             raise HTTPException(422, "Choose distinct archived clubs and a valid venue and prediction mode.")

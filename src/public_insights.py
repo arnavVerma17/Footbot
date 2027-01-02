@@ -1,7 +1,8 @@
 """Server-side counterpart to the public browser's exact numerical inference."""
 from math import factorial
 
-from src.ucl.public_prediction import features, forecast, predict_probabilities, winner_only
+from src.ucl.public_prediction import features, winner_only
+from src.public_model_lab import model_probabilities
 from src.ucl.data import ALIASES as UCL_ALIASES
 from src.public_domestic import FRENCH_ALIASES
 
@@ -26,14 +27,16 @@ def explanation(model, home, away, neutral=False, decisive=False):
     """All 32 coalitions, equal-strength neutral reference, probability space."""
     if type(decisive) is not bool:
         raise ValueError("Invalid prediction mode")
-    standard = forecast(model, home, away, neutral)
+    if home == away or home not in model["teams"] or away not in model["teams"] or type(neutral) is not bool:
+        raise ValueError("Choose two distinct archived clubs and a valid venue")
     x = features(model["teams"][home], model["teams"][away], neutral)
+    standard = model_probabilities(model, x)
     n = len(x) - 1
     all_mask = (1 << n) - 1
     coalitions = []
     for mask in range(all_mask + 1):
         values = [v if i == 0 or mask & (1 << (i-1)) else 0.0 for i, v in enumerate(x)]
-        p = predict_probabilities(model["weights"], model["columns"], values)
+        p = model_probabilities(model, values)
         coalitions.append(winner_only(p) if decisive else p)
     contributions = []
     for j, name in enumerate(model["features"][1:]):

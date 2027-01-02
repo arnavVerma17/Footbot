@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 from itertools import permutations
@@ -71,7 +72,7 @@ def test_readiness_lifespan_and_public_asset_allowlist(state,monkeypatch):
         async with app.app.router.lifespan_context(app.app):
             code,headers,body=await request(app,"/readyz")
             assert code==200 and json.loads(body)["ready"] and not json.loads(body)["live"]
-            assert len(json.loads(body)["checks"])==8
+            assert len(json.loads(body)["checks"])==11
             assert b"frame-ancestors 'none'" in headers[b"content-security-policy"]
             for path,name in public_guard.ASSET_PATHS.items():
                 code,headers,body=await request(app,path)
@@ -85,16 +86,280 @@ def test_readiness_lifespan_and_public_asset_allowlist(state,monkeypatch):
 def test_server_shell_and_archive_cannot_run_local_inference(state):
     html=state.assets["index.html"].decode()
     assert 'data-inference="server"' in html and "connect-src 'self'" in html
-    assert 'src="server-prediction.js"' in html and "Server-side prediction" in html
+    assert 'src="/server-prediction.js"' in html and "Server-side prediction" in html
     data=json.loads(state.assets["archive.js"][len(b"window.FOOTBOT_ARCHIVE="):-2])
     for model in [data["prediction"],*(item["model"] for item in data["domestic_predictions"].values())]:
         assert not {"weights","columns","head_to_head"} & set(model)
         assert all(value is None for value in model["teams"].values())
+    assert 'id="pred-model"' in state.assets["predict.html"].decode()
+    assert 'id="model-lab"' in state.assets["models.html"].decode()
+    for file,ident in (("tactics.html","score-lab"),("tournaments.html","tournament-lab"),("monitoring.html","monitor-lab")):
+        assert f'id="{ident}"' in state.assets[file].decode()
+        assert 'src="/scenario-labs.js"' in state.assets[file].decode()
+    assert "scenario-labs.js" in state.assets
+    assert set(data["scenario_lab"])=={"intensities","trials","league_seasons","goal_reports","tournament_defaults","tournament_clubs"}
+    assert set(data["model_lab"])==set(state.models)
+    for lab in data["model_lab"].values():
+        assert set(lab["models"])=={"logistic","boosted","ensemble"}
+        for model in lab["models"].values():
+            assert not {"weights","columns","boost","boost_weight","head_to_head"}&set(model)
+            assert all(v is None for v in model["teams"].values())
     manifest=json.loads(state.assets["build-manifest.json"])
     assert manifest["inference"]=="server" and manifest["api_version"]==public_api.API_VERSION
     assert set(manifest["files"])==set(state.assets)-{"build-manifest.json"}
     for name,entry in manifest["files"].items():
         assert entry=={"bytes":len(state.assets[name]),"sha256":hashlib.sha256(state.assets[name]).hexdigest()}
+
+
+def test_distinct_workspace_pages_and_navigation(state):
+    from html.parser import HTMLParser
+    from src.public_views import NAV, LEAGUES
+
+    class View(HTMLParser):
+        def __init__(self, html):
+            super().__init__(); self.ids=[]; self.links=[]; self.active=[]; self.scripts=[]; self.page={}
+            self.feed(html)
+        def handle_starttag(self, tag, attrs):
+            attrs=dict(attrs)
+            if "id" in attrs: self.ids.append(attrs["id"])
+            if tag=="html": self.page=attrs
+            if tag=="a" and attrs.get("href", "").startswith("/"):
+                self.links.append(attrs["href"])
+                if attrs.get("aria-current")=="page": self.active.append(attrs["href"])
+            if tag=="script": self.scripts.append(attrs.get("src"))
+
+    panels={"/predict":{"predict"},"/models":{"model-lab","performance"},"/teams":{"team-intelligence"},
+            "/tactics":{"score-lab"},"/tournaments":{"tournament-lab"},"/monitoring":{"monitor-lab"},
+            "/fixtures":{"fixtures"},"/champions-league":{"season","results","compare","champions"},
+            **{f"/leagues/{code}":{"leagues"} for code in LEAGUES},"/":set(),"/leagues":set()}
+    all_panels=set.union(*panels.values())
+    assert set(panels)==set(public_guard.PAGE_PATHS)
+    app=service(state)
+    async def run():
+        for path,name in public_guard.PAGE_PATHS.items():
+            status,headers,body=await request(app,path)
+            assert status==200 and headers[b"content-type"].startswith(b"text/html")
+            view=View(body.decode())
+            assert len(view.ids)==len(set(view.ids))
+            assert set(view.ids)&all_panels==panels[path]
+            assert view.page["data-inference"]=="server" and view.page["data-workspace"]
+            assert view.active==["/leagues" if path.startswith("/leagues/") else path]
+            assert set(NAV)<=set(view.links)<=set(public_guard.PAGE_PATHS)
+            assert all(s in public_guard.ASSET_PATHS for s in view.scripts)
+            assert ("/scenario-labs.js" in view.scripts)==(path in ("/tactics","/tournaments","/monitoring"))
+            if path in ("/","/leagues"):
+                assert {f"/leagues/{code}" for code in LEAGUES}<=set(view.links)
+            if path.startswith("/leagues/"):
+                assert view.page["data-league"]==path.rsplit("/",1)[-1]
+            assert (await request(app,path,method="HEAD"))[0]==200
+        for path in ("/leagues/unknown","/leagues/en/","/predict.html","/admin","/api/live","/src/public_views.py"):
+            assert (await request(app,path))[0]==403
+    asyncio.run(run())
+
+
+def test_competition_team_intelligence_api_and_browser_contract(state):
+    app=service(state)
+    async def run():
+        cases=[]
+        for code,item in state.models.items():
+            model=item["model"]; home,away=list(model["teams"])[:2]
+            selection={"competition":code,"home":home,"away":away}
+            status,_,body=await request(app,"/api/public/team-intelligence",params=selection)
+            assert status==200
+            result=json.loads(body)
+            assert result["home_context"]==model["teams"][home] and result["away_context"]==model["teams"][away]
+            assert result["head_to_head"]==meetings(model,home,away)
+            assert set(r["club"] for r in result["ratings"])==set(model["teams"])
+            assert all(set(r)=={"club","elo","games","last_seen"} for r in result["ratings"])
+            assert [r["elo"] for r in result["ratings"]]==sorted((r["elo"] for r in result["ratings"]),reverse=True)
+            assert (await request(app,"/api/public/team-intelligence",params={**selection,"away":home}))[0]==422
+            assert (await request(app,"/api/public/team-intelligence",params={**selection,"away":"Unknown synthetic club"}))[0]==422
+            cases.append({"selection":selection,"body":result,"model":{"teams":dict.fromkeys(model["teams"]),"snapshot_sha256":model["snapshot_sha256"],"data_as_of":model["data_as_of"]}})
+        assert (await request(app,"/api/public/team-intelligence",params=cases[0]["selection"],method="POST"))[0]==403
+        assert (await request(app,"/api/public/team-intelligence",params=cases[0]["selection"],headers=[(b"origin",b"https://evil.test")]))[0]==403
+        return cases
+    cases=asyncio.run(run())
+    node=shutil.which("node")
+    if not node: pytest.skip("Node.js required for team intelligence browser contract")
+    script=r'''
+const assert=require('node:assert/strict');
+const client=require(process.argv[1]);
+const cases=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+(async()=>{for(const {selection,body,model} of cases){
+  const actual=await client.teamIntelligence(selection,model,new AbortController().signal,async(url,options)=>{
+    const path=new URL(url,'https://test.invalid');assert.equal(path.pathname,'/api/public/team-intelligence');
+    for(const [k,v] of Object.entries(selection))assert.equal(path.searchParams.get(k),v);
+    assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');
+    return {ok:true,headers:{get:()=> 'application/json'},json:async()=>body};
+  });assert.deepEqual(actual,body);
+  assert.throws(()=>client.validateTeamIntelligence({...body,snapshot_sha256:'wrong'},selection,model));
+  assert.throws(()=>client.validateTeamIntelligence({...body,ratings:body.ratings.slice(1)},selection,model));
+  assert.throws(()=>client.validateTeamIntelligence({...body,ratings:[...body.ratings.slice(1),body.ratings[1]]},selection,model));
+}})().catch(e=>{console.error(e);process.exitCode=1});
+'''
+    adapter=Path(__file__).resolve().parents[1]/"web/showcase/server-prediction.js"
+    subprocess.run([node,"-e",script,str(adapter)],input=json.dumps(cases),encoding="utf-8",check=True,timeout=30)
+
+
+def test_model_lab_advanced_inference_and_validation_selection(state):
+    app=service(state)
+    async def run():
+        for code,lab in state.model_lab.items():
+            models=lab["models"]
+            assert lab["recommended"]==min(models,key=lambda k:models[k]["report"]["validation"]["log_loss"])
+            assert models["boosted"]["boost"]["stumps"]
+            assert models["ensemble"]["boost_weight"] in (.25,.5,.75)
+            status,_,body=await request(app,"/api/public/model-lab",params={"competition":code})
+            assert status==200 and json.loads(body)["recommended"]==lab["recommended"]
+            home,away=list(models["logistic"]["teams"])[-2:]
+            for neutral in ("false","true"):
+                for mode in ("standard","decisive"):
+                    predictions={}
+                    for key,model in models.items():
+                        args={"competition":code,"home":home,"away":away,"model":key,"neutral":neutral,"mode":mode}
+                        status,_,body=await request(app,"/api/public/predict",params=args)
+                        assert status==200
+                        p=json.loads(body);probs=p["probabilities"]
+                        assert p["model"]==key and p["model_version"]==model["version"] and p["snapshot_sha256"]==model["snapshot_sha256"]
+                        assert sum(probs)==pytest.approx(1) and all(0<=v<=1 for v in probs)
+                        assert all(probs[k]==pytest.approx(p["reference"][k]+sum(v["values"][k] for v in p["contributions"])) for k in range(3))
+                        if mode=="decisive":
+                            assert probs[1]==0
+                        predictions[key]=probs
+                        if neutral=="true":
+                            status,_,body=await request(app,"/api/public/predict",params={**args,"home":away,"away":home})
+                            assert status==200 and json.loads(body)["probabilities"]==pytest.approx(probs[::-1])
+                    assert predictions["boosted"]!=pytest.approx(predictions["logistic"])
+                    if mode=="standard":
+                        w=models["ensemble"]["boost_weight"]
+                        assert predictions["ensemble"]==pytest.approx([(1-w)*a+w*b for a,b in zip(predictions["logistic"],predictions["boosted"])])
+            assert (await request(app,"/api/public/predict",params={"competition":code,"home":home,"away":away,"model":"private-xgboost"}))[0]==422
+    asyncio.run(run())
+
+
+def test_scenario_routes_and_snapshot_budgets(state):
+    app=service(state)
+    async def run():
+        for code,item in state.models.items():
+            model=item["model"];h,a=list(model["teams"])[:2]
+            params={"competition":code,"home":h,"away":a,"neutral":"true","home_intensity":"120","away_intensity":"80"}
+            status,_,body=await request(app,"/api/public/score-scenario",params=params)
+            assert status==200
+            p=json.loads(body);assert p["home"]==h and p["snapshot_sha256"]==model["snapshot_sha256"]
+            assert sum(p["probabilities"])==pytest.approx(1) and p["evaluation"]["matches"]==model["report"]["test"]["matches"]
+            assert sum(v["probability"] for v in p["top_scorelines"])+p["other_score_probability"]==pytest.approx(1)
+            status,_,body=await request(app,"/api/public/score-scenario",params={**params,"home":a,"away":h,"home_intensity":"80","away_intensity":"120"})
+            assert status==200 and json.loads(body)["probabilities"]==pytest.approx(p["probabilities"][::-1])
+            for bad in ({"home_intensity":"-20"},{"away_intensity":"1000"},{"away":h},{"home":"unknown"},{"neutral":"yes"}):
+                assert (await request(app,"/api/public/score-scenario",params={**params,**bad}))[0]==422
+            status,_,body=await request(app,"/api/public/monitoring",params={"competition":code})
+            report=json.loads(body);assert status==200 and report["training_matches"]==model["report"]["train_matches"]
+            assert sum(v["matches"] for v in report["seasons"])==model["report"]["test"]["matches"]
+            assert all(0<=f["total_variation"]<=1 for v in report["seasons"] for f in v["feature_shift"])
+        model=state.models["ucl"]["model"];snapshot=model["snapshot_sha256"]
+        args={"clubs":"0,1,2,3","snapshot":snapshot,"trials":"250","seed":"0"}
+        status,_,body=await request(app,"/api/public/knockout",params=args)
+        assert status==200 and sum(r["champion"] for r in json.loads(body)["results"])==pytest.approx(1)
+        assert (await request(app,"/api/public/knockout",params=args))[2]==body
+        for bad in ({"clubs":"0,1,1,3"},{"clubs":"0,1,2,999"},{"trials":"100000"},{"seed":"4294967296"},{"snapshot":"old"}):
+            assert (await request(app,"/api/public/knockout",params={**args,**bad}))[0]==422
+        season=next(iter(state.league_schedules));args={"season":season,"snapshot":snapshot,"trials":"250","seed":"42"}
+        status,_,body=await request(app,"/api/public/league-simulation",params=args)
+        result=json.loads(body);assert status==200 and len(result["results"])==36 and result["fixtures"]==144
+        assert sum(v["top8"] for v in result["results"])==pytest.approx(8)
+        assert sum(v["playoff"] for v in result["results"])==pytest.approx(16)
+        assert all(v["top8"]+v["playoff"]+v["eliminated"]==pytest.approx(1) for v in result["results"])
+        assert (await request(app,"/api/public/league-simulation",params={**args,"season":"2023-24"}))[0]==422
+        assert (await request(app,"/api/public/league-simulation",params={**args,"trials":"1001"}))[0]==422
+        # Valid and invalid simulations share the dedicated 12/minute peer budget.
+        for _ in range(2): assert (await request(app,"/api/public/league-simulation",params=args))[0]==200
+        assert (await request(app,"/api/public/league-simulation",params=args))[0]==429
+        assert (await request(app,"/readyz"))[0]==200
+    asyncio.run(run())
+
+
+def test_scenario_browser_controls_and_connection_failure(state):
+    """Drive actual controls against real ASGI payloads, without an HTTP listener."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js required for scenario browser contract")
+    catalog = json.loads(state.assets["archive.js"][len(b"window.FOOTBOT_ARCHIVE="):-2])
+    meta = catalog["scenario_lab"]
+    html = "\n".join(state.assets[name].decode() for name in ("tactics.html","tournaments.html","monitoring.html"))
+    tags = dict((ident, tag) for tag, ident in re.findall(r'<(\w+)\b[^>]*\bid="([^"]+)"', html))
+    app = service(state)
+
+    async def cases():
+        payloads = []
+        async def collect(path, params):
+            status, _, body = await request(app, path, params=params)
+            assert status == 200, (path, status)
+            payloads.append({"path":path,"params":params,"body":json.loads(body)})
+        for code, item in state.models.items():
+            names = list(item["model"]["teams"])
+            home, away = {"ucl":("Real Madrid","Liverpool"),"en":("Arsenal FC","Liverpool FC")}.get(code,names[:2])
+            for intensity in ([100,120] if code=="ucl" else [100]):
+                await collect("/api/public/score-scenario",{"competition":code,"home":home,"away":away,"neutral":"false","home_intensity":str(intensity),"away_intensity":"100"})
+            await collect("/api/public/monitoring",{"competition":code})
+        snapshot = catalog["prediction"]["snapshot_sha256"]
+        for size in (4,8,16):
+            ids = ",".join(str(meta["tournament_clubs"].index(c)) for c in meta["tournament_defaults"][str(size)])
+            await collect("/api/public/knockout",{"clubs":ids,"snapshot":snapshot,"trials":"1000","seed":"42"})
+        for option in meta["league_seasons"]:
+            await collect("/api/public/league-simulation",{"season":option["season"],"snapshot":snapshot,"trials":"1000","seed":"42"})
+        return payloads
+
+    script = r'''
+const assert=require('node:assert/strict');const root=process.argv[1];
+const {catalog,tags,payloads}=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+const ids=new Map();
+class Element {
+  constructor(tag){this.tag=tag;this.value='';this.children=[];this.hidden=false;this.disabled=false;this.checked=false;this.listeners={};}
+  set id(value){ids.set(value,this);this._id=value;} get id(){return this._id;}
+  replaceChildren(...children){this.children=[];this.value='';this.append(...children);}
+  append(...children){this.children.push(...children);if(this.tag==='select'&&!this.value&&children[0]?.tag==='option')this.value=children[0].value;}
+  addEventListener(name,fn){this.listeners[name]=fn;}
+  setAttribute(){}
+  trigger(name){assert.equal(typeof this.listeners[name],'function',`${this.id} ${name}`);this.listeners[name]();}
+}
+for(const [id,tag] of Object.entries(tags)){const item=new Element(tag);item.id=id;}
+const $=id=>{assert(ids.has(id),`Missing HTML element ${id}`);return ids.get(id);};
+$('tournament-format').value='knockout';$('tournament-size').value='8';$('tournament-seed').value='42';
+global.document={documentElement:{dataset:{inference:'server'}},getElementById:$,createElement:tag=>new Element(tag)};
+global.window={FOOTBOT_ARCHIVE:catalog,AbortController,FOOTBOT_SERVER:require(root+'/server-prediction.js')};
+const key=(path,params)=>path+'?'+JSON.stringify(Object.entries(params).sort());
+const lookup=new Map(payloads.map(p=>[key(p.path,p.params),p.body]));
+let next='good',held=null;
+const response=body=>({ok:true,headers:{get:()=> 'application/json'},json:async()=>body});
+global.fetch=async(path,options)=>{
+  assert(path.startsWith('/api/public/'));assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');assert.equal(options.cache,'no-store');
+  if(next==='offline'){next='good';throw new TypeError('Failed to fetch');}
+  const u=new URL(path,'http://127.0.0.1');const body=lookup.get(key(u.pathname,Object.fromEntries(u.searchParams)));
+  assert(body,`Unexpected request ${path}`);
+  if(next==='hold'){next='good';return new Promise(resolve=>{held={resolve:()=>resolve(response(body)),signal:options.signal};});}
+  if(next==='wrong'){next='good';return response({...body,snapshot_sha256:'wrong'});}
+  return response(body);
+};
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
+const select=(id,value,event='change')=>{$(id).value=String(value);$(id).trigger(event);};
+async function run(prefix){$(prefix+'-run').trigger('click');await flush();assert.equal($(prefix+'-output').hidden,false,$(prefix+'-status').textContent);assert.match($(prefix+'-status').textContent,/Scenario ready/);}
+(async()=>{
+  require(root+'/scenario-labs.js');
+  next='offline';$('score-run').trigger('click');await flush();assert.equal($('score-output').hidden,true);assert.match($('score-status').textContent,/keep its terminal running/);assert.equal($('score-run').disabled,false);
+  await run('score');assert.equal($('score-lines').children.length,9);
+  next='hold';$('score-run').trigger('click');assert.equal($('score-run').disabled,true);select('score-home-intensity',120);assert(held.signal.aborted);held.resolve();await flush();assert.equal($('score-output').hidden,true);
+  next='wrong';$('score-run').trigger('click');await flush();assert.equal($('score-output').hidden,true);assert.match($('score-status').textContent,/did not match/);
+  await run('score');select('score-home-intensity',100);
+  for(const code of Object.keys(catalog.domestic_predictions)){select('score-competition',code);await run('score');}
+  select('tournament-trials',1000,'input');
+  for(const size of [4,8,16]){select('tournament-size',size);await run('tournament');assert.equal($('tournament-body').children.length,size);assert.equal($('sample-bracket').hidden,false);}
+  select('tournament-format','league');
+  for(const option of catalog.scenario_lab.league_seasons){select('tournament-season',option.season);await run('tournament');assert.equal($('tournament-body').children.length,36);assert.equal($('sample-bracket').hidden,true);}
+  for(const code of ['ucl',...Object.keys(catalog.domestic_predictions)]){select('monitor-competition',code);await run('monitor');assert.equal($('monitor-models').children.length,3);assert.equal($('monitor-drift').children.length,5);}
+})().catch(error=>{console.error(error);process.exitCode=1;});
+'''
+    root = Path(__file__).resolve().parents[1]/"web/showcase"
+    subprocess.run([node,"-e",script,str(root)], input=json.dumps({"catalog":catalog,"tags":tags,"payloads":asyncio.run(cases())}), encoding="utf-8", check=True, timeout=30)
 
 
 def test_browser_adapter_accepts_real_server_payloads_and_rejects_invalid_ones(state):
@@ -104,15 +369,16 @@ def test_browser_adapter_accepts_real_server_payloads_and_rejects_invalid_ones(s
     app=service(state)
     async def cases():
         items=[]
-        for code,item in state.models.items():
-            model=item["model"]
-            home,away=list(model["teams"])[-2:]
-            for neutral in (False,True):
-                for mode in ("standard","decisive"):
-                    selection={"competition":code,"home":home,"away":away,"neutral":neutral,"mode":mode}
-                    status,_,body=await request(app,"/api/public/predict",params={**selection,"neutral":str(neutral).lower()})
-                    assert status==200
-                    items.append({"selection":selection,"model":{key:model[key] for key in ("version","snapshot_sha256","data_as_of","classes","features","report")},"body":json.loads(body)})
+        for code,lab in state.model_lab.items():
+            for key,model in lab["models"].items():
+                home,away=list(model["teams"])[-2:]
+                for neutral in (False,True):
+                    for mode in ("standard","decisive"):
+                        selection={"competition":code,"home":home,"away":away,"neutral":neutral,"mode":mode}
+                        if key!="logistic": selection["model"]=key
+                        status,_,body=await request(app,"/api/public/predict",params={**selection,"neutral":str(neutral).lower()})
+                        assert status==200
+                        items.append({"selection":selection,"model":{key:model[key] for key in ("version","snapshot_sha256","data_as_of","classes","features","report")},"body":json.loads(body)})
         return items
     script=r'''
 const assert=require('node:assert/strict');
@@ -134,6 +400,8 @@ const cases=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
     assert.equal(result.meetings.homeWins,body.head_to_head.home_wins);
     assert.throws(()=>client.validate({...body,home:'Wrong club'},selection,model));
     assert.throws(()=>client.validate({...body,snapshot_sha256:'wrong'},selection,model));
+    assert.throws(()=>client.validate({...body,model:'wrong-model'},selection,model));
+    assert.throws(()=>client.validate({...body,model:undefined},selection,model));
     assert.throws(()=>client.validate({...body,probabilities:[1,1,0]},selection,model));
     assert.throws(()=>client.validate({...body,contributions:[]},selection,model));
     assert.throws(()=>client.validate({...body,head_to_head:null},selection,model));
@@ -346,6 +614,7 @@ def test_fixture_linked_predictions_bind_fresh_observation_and_archive_models(st
                 result=json.loads(body)
                 assert status==200 and result["fixture"]==match and result["observed_at"]==observed and result["neutral"] is False
                 ordinary=json.loads((await request(app,"/api/public/predict",params={"competition":code,"home":link["home"],"away":link["away"],"mode":mode}))[2])
+                assert result["model"]==ordinary["model"]=="logistic"
                 assert all(result[k]==v for k,v in ordinary.items())
                 assert result["forecast_type"]=="fixture-linked historical scenario"
                 browser_cases.append({"code":code,"match":match,"observed":observed,"mode":mode,"model":model,"body":result})
@@ -386,7 +655,7 @@ assert.throws(()=>c.validateFixtures({...schedule,competitions:{...schedule.comp
     assert.equal(options.signal,signal);assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');return response(body);
   });
   assert.deepEqual(result.probabilities,body.probabilities);
-  for(const bad of [{...body,observed_at:'wrong'},{...body,fixture:{...body.fixture,id:999}},{...body,fixture:{...body.fixture,kickoff_utc:'wrong'}},{...body,forecast_type:'live'},{...body,snapshot_sha256:'wrong'}])
+  for(const bad of [{...body,observed_at:'wrong'},{...body,fixture:{...body.fixture,id:999}},{...body,fixture:{...body.fixture,kickoff_utc:'wrong'}},{...body,forecast_type:'live'},{...body,snapshot_sha256:'wrong'},{...body,model:'boosted'},{...body,model:undefined}])
     await assert.rejects(c.fixturePrediction(code,match,observed,mode,model,signal,async()=>response(bad)));
   await assert.rejects(c.fixturePrediction(code,match,observed,mode,model,signal,async()=>({ok:false,status:409})),/snapshot changed/);
 }})().catch(e=>{console.error(e);process.exitCode=1});

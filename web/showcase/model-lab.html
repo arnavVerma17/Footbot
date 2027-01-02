@@ -1,0 +1,10 @@
+      <section id="model-lab" class="panel" aria-labelledby="model-lab-title">
+        <div class="panel-heading controls-heading"><div><h2 id="model-lab-title">Model lab</h2><p class="muted">Compare independently evaluated models on the same chronological split.</p></div>
+          <div class="filters"><div class="field"><label for="model-lab-competition">Model competition</label><select id="model-lab-competition"></select></div><div class="field"><label for="model-lab-mode">Model evaluation mode</label><select id="model-lab-mode"><option value="standard">Win / draw / loss</option><option value="decisive">Winner only (decisive matches)</option></select></div></div>
+        </div>
+        <div class="model-summary"><div><span>Validation recommendation</span><strong id="model-lab-recommended">-</strong></div><div><span>Held-out test seasons</span><strong id="model-lab-period">-</strong></div><div><span>Training matches</span><strong id="model-lab-train">-</strong></div></div>
+        <div class="table-scroll" tabindex="0" aria-label="Model comparison table"><table><thead><tr><th scope="col">Model</th><th scope="col">Validation log loss</th><th scope="col">Test matches</th><th scope="col">Test accuracy</th><th scope="col">Test log loss</th><th scope="col">Test Brier</th></tr></thead><tbody id="model-lab-body"></tbody></table></div>
+        <p class="fineprint">Recommendation uses three-way validation log loss only; test outcomes never choose models. The winner-only test excludes drawn matches. These are retrospective historical benchmarks, not current forecast scores.</p>
+        <details class="model-evidence"><summary>Model methods</summary><p class="fineprint">Logistic regression uses Elo, venue and archived form. Gradient boosting fits 24 shallow multiclass trees to training residuals. The ensemble blends the two probability vectors with a validation-selected weight. All three are server-side models trained from the verified CC0 archive, not the private XGBoost or Random Forest artifacts.</p></details>
+        <a class="model-jump" href="#predict">Choose a model in Match lab</a>
+      </section>

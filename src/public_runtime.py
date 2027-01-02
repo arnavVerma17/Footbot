@@ -10,12 +10,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = frozenset({
-    "requirements-public.txt", "src/__init__.py", "src/public_api.py", "src/public_guard.py",
-    "src/public_insights.py", "src/public_domestic.py", "src/public_showcase.py", "src/public_fixtures.py", "src/ucl/__init__.py",
+    "requirements-public.txt", "src/__init__.py", "src/public_api.py", "src/public_guard.py", "src/public_views.py",
+    "src/public_insights.py", "src/public_domestic.py", "src/public_showcase.py", "src/public_fixtures.py", "src/public_model_lab.py", "src/public_scenarios.py", "src/ucl/__init__.py",
     "src/ucl/data.py", "src/ucl/history.py", "src/ucl/public_prediction.py",
     "data/ucl/raw/manifest.json", *{f"data/ucl/raw/{y}-{(y+1)%100:02d}.txt" for y in range(2015,2026)},
     *{f"data/public_domestic/{code}.json" for code in ("en","es","de","it","fr")},
-    *{f"web/showcase/{name}" for name in ("index.html","style.css","prediction.js","app.js","server-prediction.js")},
+    *{f"web/showcase/{name}" for name in ("index.html","style.css","prediction.js","app.js","server-prediction.js","model-lab.html","workstation.css","scenario-labs.html","scenario-labs.js")},
 })
 MANIFEST = "runtime-manifest.json"
 MAX_FILE = 2 * 1024 * 1024

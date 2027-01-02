@@ -6,15 +6,25 @@ from starlette.responses import JSONResponse
 
 API_PATHS = frozenset({"/api/public/status", "/api/public/competitions", "/api/public/model",
                        "/api/public/team", "/api/public/predict", "/api/public/season",
-                       "/api/public/league-season", "/api/public/fixtures", "/api/public/fixture-predict"})
+                       "/api/public/league-season", "/api/public/fixtures", "/api/public/fixture-predict", "/api/public/model-lab",
+                       "/api/public/score-scenario", "/api/public/knockout", "/api/public/league-simulation", "/api/public/monitoring",
+                       "/api/public/team-intelligence"})
+PAGE_PATHS = {"/": "index.html", "/predict": "predict.html", "/leagues": "leagues.html",
+              **{f"/leagues/{code}": f"league-{code}.html" for code in ("en", "es", "de", "it", "fr")},
+              "/champions-league": "champions-league.html", "/tactics": "tactics.html",
+              "/tournaments": "tournaments.html", "/teams": "teams.html", "/fixtures": "fixtures.html",
+              "/models": "models.html", "/monitoring": "monitoring.html"}
 ASSET_PATHS = {"/": "index.html", **{"/"+name: name for name in (
-    "index.html", "style.css", "app.js", "prediction.js", "archive.js", "server-prediction.js", "build-manifest.json")}}
+    "index.html", "style.css", "app.js", "prediction.js", "archive.js", "server-prediction.js", "scenario-labs.js", "build-manifest.json")}, **PAGE_PATHS}
 HEALTH_PATHS = frozenset({"/healthz", "/readyz"})
 GET_PATHS = frozenset(ASSET_PATHS) | API_PATHS | HEALTH_PATHS
 MAX_QUERY = 2048
 GLOBAL_BUDGET = 300
 PEER_BUDGET = 180
 MAX_ACTIVE = 8
+SIMULATION_PATHS = frozenset({"/api/public/knockout","/api/public/league-simulation"})
+SIMULATION_GLOBAL_BUDGET = 20
+SIMULATION_PEER_BUDGET = 12
 CSP = (b"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
        b"connect-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'none'")
 
@@ -25,6 +35,8 @@ class PublicGuard:
         self.active = self.requests = 0
         self.window = time.monotonic()
         self.peers = {}
+        self.simulations = 0
+        self.simulation_peers = {}
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "lifespan":
@@ -89,10 +101,16 @@ class PublicGuard:
         if now-self.window >= 60:
             self.window, self.requests = now, 0
             self.peers.clear()
+            self.simulations=0;self.simulation_peers.clear()
         if self.requests >= GLOBAL_BUDGET or self.peers.get(peer,0) >= PEER_BUDGET:
             return await reject(429, "Request budget reached.", {"Retry-After":"60"})
         if self.active >= MAX_ACTIVE:
             return await reject(503, "Service is busy.", {"Retry-After":"5"})
+        if path in SIMULATION_PATHS:
+            if self.simulations>=SIMULATION_GLOBAL_BUDGET or self.simulation_peers.get(peer,0)>=SIMULATION_PEER_BUDGET:
+                return await reject(429,"Simulation request budget reached.",{"Retry-After":"60"})
+            self.simulations+=1
+            self.simulation_peers[peer]=self.simulation_peers.get(peer,0)+1
         self.requests += 1
         self.peers[peer] = self.peers.get(peer,0)+1
         self.active += 1

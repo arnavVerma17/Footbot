@@ -12,9 +12,18 @@
     Number.isFinite(t.elo) && Number.isFinite(t.points_per_game) && Number.isFinite(t.goal_difference) && date(t.last_seen) &&
     Array.isArray(t.recent_form) && t.recent_form.length===t.recent_matches && t.recent_form.every(v=>["W","D","L"].includes(v));
 
+  async function request(path, signal, fetcher=fetch) {
+    try {
+      return await fetcher(path,{method:"GET",credentials:"omit",redirect:"error",cache:"no-store",signal,headers:{Accept:"application/json"}});
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      throw new Error("Cannot reach the Footbot server. If using a local preview, start the Python server and keep its terminal running, then retry.");
+    }
+  }
+
   function validate(body, selection, model) {
     const invalid = () => { throw new Error("Prediction response did not match the verified archive. Reload and retry."); };
-    if (!body || Object.entries(selection).some(([key,value]) => body[key]!==value) ||
+    if (!body || body.model!==(selection.model || "logistic") || Object.entries(selection).some(([key,value]) => body[key]!==value) ||
         body.model_version!==model.version || body.snapshot_sha256!==model.snapshot_sha256 || body.data_as_of!==model.data_as_of ||
         !same(body.classes,model.classes) || !simplex(body.probabilities) || !simplex(body.standard_probabilities) || !simplex(body.reference)) invalid();
     const p=body.probabilities, s=body.standard_probabilities, decisive=selection.mode==="decisive";
@@ -40,7 +49,8 @@
   async function predict(selection, model, signal, fetcher=fetch) {
     const params=new URLSearchParams({competition:selection.competition,home:selection.home,away:selection.away,
       neutral:String(selection.neutral),mode:selection.mode});
-    const response=await fetcher(`/api/public/predict?${params}`,{method:"GET",credentials:"omit",redirect:"error",cache:"no-store",signal,headers:{Accept:"application/json"}});
+    if (selection.model) params.set("model",selection.model);
+    const response=await request(`/api/public/predict?${params}`,signal,fetcher);
     if (!response.ok) {
       throw new Error(response.status===429 ? "Prediction request limit reached. Wait a minute, then retry." : "Prediction service unavailable. Retry in a moment.");
     }
@@ -68,7 +78,7 @@
     return body;
   }
   async function fixtures(signal,fetcher=fetch){
-    const response=await fetcher("/api/public/fixtures",{method:"GET",credentials:"omit",redirect:"error",cache:"no-store",signal,headers:{Accept:"application/json"}});
+    const response=await request("/api/public/fixtures",signal,fetcher);
     if(!response.ok || !response.headers.get("content-type")?.startsWith("application/json"))throw new Error("Schedule service unavailable.");
     return validateFixtures(await response.json());
   }
@@ -76,7 +86,7 @@
     const link=match.archive_link;
     if(!link || link.data_as_of!==model.data_as_of || !Object.hasOwn(model.teams,link.home) || !Object.hasOwn(model.teams,link.away))throw new Error("Fixture clubs could not be linked to this model.");
     const params=new URLSearchParams({competition,fixture_id:String(match.id),observed_at:observedAt,mode});
-    const response=await fetcher(`/api/public/fixture-predict?${params}`,{method:"GET",credentials:"omit",redirect:"error",cache:"no-store",signal,headers:{Accept:"application/json"}});
+    const response=await request(`/api/public/fixture-predict?${params}`,signal,fetcher);
     if(!response.ok)throw new Error(response.status===409 || response.status===404 ? "The fixture snapshot changed. Check the cached schedule again." : response.status===429 ? "Prediction request limit reached. Wait a minute." : "Fixture prediction unavailable.");
     if(!response.headers.get("content-type")?.startsWith("application/json"))throw new Error("Unexpected prediction response.");
     const body=await response.json(), fixture=body?.fixture;
@@ -86,7 +96,26 @@
        !fixture.archive_link || ["home","away","data_as_of"].some(k=>fixture.archive_link[k]!==link[k]))throw new Error("Prediction no longer matches this cached fixture.");
     return validate(body,{competition,home:link.home,away:link.away,neutral:false,mode},model);
   }
-  const client=Object.freeze({predict,validate,fixtures,validateFixtures,fixturePrediction});
+  function validateTeamIntelligence(body,selection,model) {
+    const invalid=()=>{throw new Error("Club intelligence did not match the verified archive. Retry.");};
+    if(!body||Object.entries(selection).some(([k,v])=>body[k]!==v)||body.snapshot_sha256!==model.snapshot_sha256||body.data_as_of!==model.data_as_of||
+       !validContext(body.home_context)||!validContext(body.away_context))invalid();
+    const h=body.head_to_head, names=Object.keys(model.teams);
+    if(!h||![h.played,h.home_wins,h.draws,h.away_wins,h.home_goals,h.away_goals].every(count)||h.played!==h.home_wins+h.draws+h.away_wins||(h.played?!date(h.last_seen):h.last_seen!==null))invalid();
+    if(!Array.isArray(body.ratings)||body.ratings.length!==names.length||new Set(body.ratings.map(r=>r?.club)).size!==names.length||
+       body.ratings.some((r,i)=>!r||!Object.hasOwn(model.teams,r.club)||!Number.isFinite(r.elo)||!count(r.games)||!date(r.last_seen)||(i>0&&r.elo>body.ratings[i-1].elo)))invalid();
+    for(const [name,context] of [[selection.home,body.home_context],[selection.away,body.away_context]]){
+      const rating=body.ratings.find(r=>r.club===name);
+      if(!rating||rating.elo!==context.elo||rating.games!==context.games||rating.last_seen!==context.last_seen)invalid();
+    }
+    return body;
+  }
+  async function teamIntelligence(selection,model,signal,fetcher=fetch) {
+    const response=await request(`/api/public/team-intelligence?${new URLSearchParams(selection)}`,signal,fetcher);
+    if(!response.ok||!response.headers.get("content-type")?.startsWith("application/json"))throw new Error("Club intelligence unavailable. Retry.");
+    return validateTeamIntelligence(await response.json(),selection,model);
+  }
+  const client=Object.freeze({request,predict,validate,fixtures,validateFixtures,fixturePrediction,teamIntelligence,validateTeamIntelligence});
   if (typeof module === "object" && module.exports) module.exports=client;
   else window.FOOTBOT_SERVER=client;
 })();

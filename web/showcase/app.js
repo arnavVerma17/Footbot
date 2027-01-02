@@ -3,6 +3,13 @@
 (() => {
   const $ = id => document.getElementById(id);
   const data = window.FOOTBOT_ARCHIVE;
+  const workspace = document.documentElement.dataset.workspace;
+  const leaguePage = document.documentElement.dataset.league;
+  // Preserve old shared links to the hosted single-page dashboard.
+  const legacy = {"#predict":"/predict","#performance":"/models#performance","#model-lab":"/models","#leagues":"/leagues","#fixtures":"/fixtures","#season":"/champions-league","#results":"/champions-league#results","#compare":"/champions-league#compare","#champions":"/champions-league#champions","#score-lab":"/tactics","#tournament-lab":"/tournaments","#monitor-lab":"/monitoring"};
+  if (workspace === "overview" && Object.hasOwn(legacy,window.location.hash)) {
+    window.location.replace(legacy[window.location.hash]); return;
+  }
   const text = (id, value) => { $(id).textContent = String(value); };
   const node = (tag, value, className) => {
     const element = document.createElement(tag);
@@ -135,6 +142,7 @@
     const engine = window.FOOTBOT_PREDICT;
     const server = document.documentElement.dataset.inference === "server";
     const client = window.FOOTBOT_SERVER;
+    const lab = server ? data.model_lab : null;
     if (!model || !engine || server && !client || Boolean(model.weights) === server || model.snapshot_sha256 !== data.snapshot_sha256 || model.data_as_of !== data.data_as_of) {
       throw new Error("Prediction unavailable. Reload the verified bundle.");
     }
@@ -247,7 +255,9 @@
           text("pred-source", "Historical API · calculating prediction…"); $("pred-error").hidden = true;
           controller = new AbortController(); pending = controller;
           timer = setTimeout(() => controller.abort(), 12000);
-          result = await client.predict({competition:$("pred-competition").value,home,away,neutral,mode},model,controller.signal);
+          const selection={competition:$("pred-competition").value,home,away,neutral,mode};
+          if(lab && $("pred-model").value!=="logistic") selection.model=$("pred-model").value;
+          result = await client.predict(selection,model,controller.signal);
           if (id !== generation) return;
           if (controller.signal.aborted) throw new Error("Prediction timed out.");
         } else {
@@ -288,6 +298,10 @@
     const changeCompetition = () => {
       const code = $("pred-competition").value;
       model = code === "ucl" ? data.prediction : data.domestic_predictions[code].model;
+      if (lab) {
+        setOptions("pred-model",Object.entries(lab[code].models).map(([key,m])=>[key,m.label+(key===lab[code].recommended?" · recommended":"")]));
+        $("pred-model").value="logistic";
+      }
       const clubs = Object.keys(model.teams);
       for (const id of ["pred-home", "pred-away"]) setOptions(id, clubs.map(club => [club, club]));
       const defaults = {ucl:["Real Madrid","Liverpool"],en:["Arsenal FC","Liverpool FC"],
@@ -304,9 +318,14 @@
     });
     $("pred-retry").addEventListener("click",render);
     $("pred-competition").addEventListener("change", changeCompetition);
+    if (lab) $("pred-model").addEventListener("change",()=>{
+      model=lab[$("pred-competition").value].models[$("pred-model").value];
+      render();
+    });
     $("pred-swap").addEventListener("click", () => {
       const h = $("pred-home").value; $("pred-home").value = $("pred-away").value; $("pred-away").value = h; render();
     });
+    if (workspace === "predict") $("pred-competition").value="en";
     $("pred-lab").hidden = false; changeCompetition();
   }
 
@@ -344,7 +363,12 @@
       $("league-search").value="";setOptions("league-club",current.standings.map(t=>[t.club,t.club]));renderTable();focus();
     }
     function changeLeague() {setOptions("league-season",leagues[$("league-code").value].seasons.map(s=>[s.season,s.season]));renderSeason();}
-    $("league-code").addEventListener("change",changeLeague);$("league-season").addEventListener("change",renderSeason);
+    if (leaguePage && Object.hasOwn(leagues,leaguePage)) $("league-code").value=leaguePage;
+    $("league-code").addEventListener("change",()=>{
+      const code=$("league-code").value;
+      if(leaguePage && Object.hasOwn(leagues,code) && code!==leaguePage) window.location.assign(`/leagues/${code}`);
+      else changeLeague();
+    });$("league-season").addEventListener("change",renderSeason);
     $("league-search").addEventListener("input",renderTable);$("league-club").addEventListener("change",focus);changeLeague();
   }
 
@@ -353,6 +377,7 @@
     const fmt=v=>`${(v*100).toFixed(1)}%`;
     const delta=v=>`${v>0?"+":""}${(v*100).toFixed(1)} pp`;
     setOptions("performance-competition",Object.entries(models).map(([code,item])=>[code,item.label]));
+    if(workspace === "models") $("performance-competition").value="en";
     function render() {
       const decisive=$("performance-mode").value==="decisive";
       const keys=decisive?["decisive_test","decisive_baseline_test","decisive_reliability"]:["test","baseline_test","reliability"];
@@ -369,6 +394,25 @@
       text("performance-calibration-note","Gap = observed accuracy minus mean probability. Empty bands have no estimate; bands with fewer than 30 matches are unstable. The last band includes 100%.");
     }
     $("performance-mode").addEventListener("change",render);$("performance-competition").addEventListener("change",render);render();
+  }
+
+  function initModelLab() {
+    if (document.documentElement.dataset.inference!=="server" || !data.model_lab) return;
+    const lab=data.model_lab;
+    setOptions("model-lab-competition",[["ucl","Champions League"],...Object.entries(data.domestic_predictions).map(([code,item])=>[code,item.label])]);
+    if(workspace === "models") $("model-lab-competition").value="en";
+    const render=()=>{
+      const selection=lab[$("model-lab-competition").value], models=selection.models;
+      const chosen=models[selection.recommended], report=chosen.report, decisive=$("model-lab-mode").value==="decisive";
+      text("model-lab-recommended",chosen.label);text("model-lab-period",report.test_seasons.join(" / "));text("model-lab-train",report.train_matches.toLocaleString("en-US"));
+      $("model-lab-body").replaceChildren(...Object.entries(models).sort(([,a],[,b])=>a.report.validation.log_loss-b.report.validation.log_loss).map(([key,m])=>{
+        const r=m.report, t=decisive?r.decisive_test:r.test;
+        const tr=row([m.label+(key===selection.recommended?" · recommended":""),r.validation.log_loss.toFixed(3),t.matches,`${(t.accuracy*100).toFixed(1)}%`,t.log_loss.toFixed(3),t.brier_score.toFixed(3)]);
+        if(key===selection.recommended)tr.className="recommended";
+        return tr;
+      }));
+    };
+    $("model-lab-competition").addEventListener("change",render);$("model-lab-mode").addEventListener("change",render);render();
   }
 
   function initFixtures() {
@@ -445,7 +489,7 @@
     async function refresh() {
       if(pending)return;pending=true;latest=null;renderedKey=null;cancel();$("fixtures-refresh").disabled=true;$("fixtures-list").replaceChildren();
       text("fixtures-status","Checking cached schedule…");const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),10000);
-      try {latest=await client.fixtures(controller.signal);render();} catch {text("fixtures-status","Schedule service unavailable. Check again later.");$("fixtures-source").hidden=true;}
+      try {latest=await client.fixtures(controller.signal);render();} catch (error) {text("fixtures-status",controller.signal.aborted?"Schedule request timed out. Retry.":error.message||"Schedule service unavailable. Check again later.");$("fixtures-source").hidden=true;}
       finally {clearTimeout(timeout);pending=false;$("fixtures-refresh").disabled=false;}
     }
     $("fixtures-competition").addEventListener("change",render);$("fixtures-mode").addEventListener("change",render);$("fixtures-refresh").addEventListener("click",refresh);refresh();
@@ -453,7 +497,32 @@
     setInterval(render,60000);
   }
 
-  function init() {
+  function initTeams() {
+    const models={...data.domestic_predictions,ucl:{label:"Champions League",model:data.prediction}},client=window.FOOTBOT_SERVER;
+    let pending=null,generation=0;
+    setOptions("team-competition",Object.entries(models).map(([code,item])=>[code,item.label]));
+    $("team-competition").value="en";
+    function reset(){generation++;if(pending)pending.abort();pending=null;$("team-output").hidden=true;$("team-run").disabled=false;text("team-status","Choose clubs and load the archive.");}
+    function clubs(){const names=Object.keys(models[$("team-competition").value].model.teams);for(const id of ["team-home","team-away"])setOptions(id,names.map(name=>[name,name]));$("team-away").value=names[1];reset();}
+    function profile(name,info){const card=node("article",undefined,"team-insight"),form=node("div",undefined,"form-strip");for(const outcome of info.recent_form){const chip=node("span",outcome,`form-${outcome.toLowerCase()}`);chip.title={W:"Win",D:"Draw",L:"Loss"}[outcome];form.append(chip);}
+      card.append(node("h3",name),node("p",`Last ${info.recent_matches} archived matches (oldest first)`,"fineprint"),form);
+      for(const [label,value] of [["Elo rating",Math.round(info.elo)],["Smoothed points / game",info.points_per_game.toFixed(2)],["Smoothed goal difference / game",info.goal_difference.toFixed(2)],["Matches",info.games],["Last seen",date(info.last_seen)]]){const metric=node("div",undefined,"team-metric");metric.append(node("span",label),node("strong",value));card.append(metric);}return card;}
+    async function load(){reset();const competition=$("team-competition").value,home=$("team-home").value,away=$("team-away").value,model=models[competition].model;
+      if(home===away){text("team-status","Choose two different clubs.");return;}
+      const id=generation,controller=new AbortController();pending=controller;$("team-run").disabled=true;text("team-status","Loading club intelligence.");const timeout=setTimeout(()=>controller.abort(),10000);
+      try{const body=await client.teamIntelligence({competition,home,away},model,controller.signal);if(id!==generation)return;
+        $("team-profiles").replaceChildren(profile(home,body.home_context),profile(away,body.away_context));
+        const h=body.head_to_head;text("team-meetings",h.played?`${h.played} archived meetings · goals ${h.home_goals}-${h.away_goals} · last played ${date(h.last_seen)}`:"No recorded meetings in this competition archive.");
+        $("team-h2h").replaceChildren(...[[`${home} wins`,h.home_wins],["Draws",h.draws],[`${away} wins`,h.away_wins]].map(([label,value])=>{const card=node("div");card.append(node("span",label),node("strong",value));return card;}));
+        $("team-ratings").replaceChildren(...body.ratings.map((r,i)=>row([i+1,r.club,Math.round(r.elo),r.games,date(r.last_seen)],2)));
+        text("team-scope",`Archived competition state through ${date(body.data_as_of)}. Ordered by unrounded Elo; ratings are not comparable across competitions.`);$("team-output").hidden=false;text("team-status","Archive verified.");
+      }catch(err){if(id===generation)text("team-status",controller.signal.aborted?"Request timed out. Retry.":err.message||"Club intelligence unavailable.");}
+      finally{clearTimeout(timeout);if(id===generation){pending=null;$("team-run").disabled=false;}}
+    }
+    $("team-competition").addEventListener("change",clubs);for(const id of ["team-home","team-away"])$(id).addEventListener("change",reset);$("team-run").addEventListener("click",load);clubs();
+  }
+
+  function initUcl() {
     text("count-seasons", data.seasons.length); text("count-matches", data.match_count.toLocaleString("en-US"));
     text("count-clubs", data.clubs.length); text("data-as-of", date(data.data_as_of));
     setOptions("season-select", data.seasons.map(item => [item.season,item.season.replace("-","–")]));
@@ -475,9 +544,20 @@
     $("prev-page").addEventListener("click",() => {page--;renderMatches();});
     $("next-page").addEventListener("click",() => {page++;renderMatches();});
     $("club-a").addEventListener("change",renderComparison); $("club-b").addEventListener("change",renderComparison);
-    renderSeason(); renderComparison(); initLeagues(); initPerformance(); initFixtures();
-    try { initPrediction(); } catch { text("pred-error", "Prediction unavailable. Reload the verified bundle."); $("pred-error").hidden = false; }
+    renderSeason(); renderComparison();
+  }
+
+  function init() {
+    if (!workspace || workspace === "ucl") initUcl();
+    if (!workspace || workspace === "league") initLeagues();
+    if (!workspace || workspace === "models") { initPerformance(); initModelLab(); }
+    if (!workspace || workspace === "fixtures") initFixtures();
+    if (workspace === "teams") initTeams();
+    if (!workspace || workspace === "predict") {
+      try { initPrediction(); } catch { text("pred-error", "Prediction unavailable. Reload the verified bundle."); $("pred-error").hidden = false; }
+    }
     $("load-status").hidden = true; $("dashboard").hidden = false;
+    if(workspace && ["#results","#compare","#champions","#performance"].includes(window.location.hash)) $(window.location.hash.slice(1))?.scrollIntoView();
   }
   try { init(); } catch { text("load-status","Archive rendering failed. Rebuild or reload the static bundle."); }
 })();
