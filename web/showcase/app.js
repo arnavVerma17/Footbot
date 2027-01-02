@@ -348,20 +348,80 @@
     $("league-search").addEventListener("input",renderTable);$("league-club").addEventListener("change",focus);changeLeague();
   }
 
+  function initPerformance() {
+    const models={ucl:{label:"Champions League",model:data.prediction},...data.domestic_predictions};
+    const fmt=v=>`${(v*100).toFixed(1)}%`;
+    const delta=v=>`${v>0?"+":""}${(v*100).toFixed(1)} pp`;
+    setOptions("performance-competition",Object.entries(models).map(([code,item])=>[code,item.label]));
+    function render() {
+      const decisive=$("performance-mode").value==="decisive";
+      const keys=decisive?["decisive_test","decisive_baseline_test","decisive_reliability"]:["test","baseline_test","reliability"];
+      text("performance-scope",decisive?"Held-out non-draw regulation-time matches only. Draws are excluded from this conditional evaluation, not predicted as impossible.":"Held-out regulation-time matches, including draws. The model was selected using earlier chronological validation.");
+      $("performance-body").replaceChildren(...Object.values(models).map(({label,model})=>{
+        const r=model.report, test=r[keys[0]], baseline=r[keys[1]];
+        return row([label,r.test_seasons.join(" / "),test.matches,fmt(test.accuracy),fmt(baseline.accuracy),delta(test.accuracy-baseline.accuracy),`${test.log_loss.toFixed(3)} / ${baseline.log_loss.toFixed(3)}`,`${test.brier_score.toFixed(3)} / ${baseline.brier_score.toFixed(3)}`]);
+      }));
+      const report=models[$("performance-competition").value].model.report;
+      $("performance-calibration").replaceChildren(...report[keys[2]].map(bin=>{
+        const range=`${Math.round(100*bin.low)}–${Math.round(100*bin.high)}%`;
+        return row([range,bin.matches,bin.matches?fmt(bin.mean_probability):"—",bin.matches?fmt(bin.accuracy):"—",bin.matches?delta(bin.accuracy-bin.mean_probability):"—"]);
+      }));
+      text("performance-calibration-note","Gap = observed accuracy minus mean probability. Empty bands have no estimate; bands with fewer than 30 matches are unstable. The last band includes 100%.");
+    }
+    $("performance-mode").addEventListener("change",render);$("performance-competition").addEventListener("change",render);render();
+  }
+
   function initFixtures() {
     const client=window.FOOTBOT_SERVER;
     if (document.documentElement.dataset.inference!=="server" || !client?.fixtures) return;
     $("fixtures").hidden=false;$("fixtures-nav").hidden=false;
     setOptions("fixtures-competition",[["ucl","Champions League"],...Object.entries(data.domestic_history).map(([code,item])=>[code,item.label])]);
-    let latest=null, pending=false;
+    let latest=null, pending=false, renderedKey=null, active=null, generation=0;
     const displayTime=s=>new Intl.DateTimeFormat("en-GB",{dateStyle:"medium",timeStyle:"short",timeZone:"UTC"}).format(new Date(s))+" UTC";
-    function render() {
-      $("fixtures-list").replaceChildren();
-      if (!latest) return;
-      const group=latest.competitions[$("fixtures-competition").value];
+    function stateOf(group){
       const age=group.observed_at ? Date.now()-Date.parse(group.observed_at) : 0;
-      const state=["fresh","stale"].includes(group.state) && age>=3600000 ? "expired" : group.state==="fresh" && age>=900000 ? "stale" : group.state;
+      return ["fresh","stale"].includes(group.state) && (age>=3600000 || age < -60000) ? "expired" : group.state==="fresh" && age>=900000 ? "stale" : group.state;
+    }
+    function cancel(){
+      generation++;
+      if(active){active.controller.abort();active.output.hidden=true;active.button.disabled=false;active=null;}
+    }
+    async function predictFixture(code,group,match,output,button){
+      if(!latest || latest.competitions[code]!==group || stateOf(group)!=="fresh" || Date.parse(match.kickoff_utc)<=Date.now()) {render();return;}
+      cancel();const id=generation, controller=new AbortController();
+      active={controller,output,button};button.disabled=true;output.hidden=false;
+      output.replaceChildren(node("p","Calculating archived-model probabilities…","muted"));
+      const timeout=setTimeout(()=>controller.abort(),12000), mode=$("fixtures-mode").value;
+      try{
+        const model=code==="ucl"?data.prediction:data.domestic_predictions[code].model;
+        const result=await client.fixturePrediction(code,match,group.observed_at,mode,model,controller.signal);
+        if(id!==generation)return;
+        if(controller.signal.aborted)throw new Error("Prediction timed out.");
+        if(stateOf(group)!=="fresh" || Date.parse(match.kickoff_utc)<=Date.now()){render();return;}
+        const shown=window.FOOTBOT_PREDICT.wholePercent(result.probabilities), decisive=mode==="decisive";
+        const outcomes=node("div",undefined,`fixture-outcomes${decisive?" decisive":""}`);
+        const labels=[match.home,"Draw",match.away];
+        for(const i of decisive?[0,2]:[0,1,2]){
+          const item=node("div",undefined,"fixture-probability"), meter=node("meter");
+          meter.min=0;meter.max=100;meter.value=shown[i];meter.setAttribute("aria-label",`${labels[i]} probability`);
+          item.append(node("span",labels[i]),node("strong",`${shown[i]}%`),meter);outcomes.append(item);
+        }
+        const link=match.archive_link, h=result.contexts[link.home], a=result.contexts[link.away];
+        const gap=Date.now()-Date.parse(model.data_as_of+"T00:00:00Z"), days=Math.max(0,Math.floor(gap/86400000));
+        const bin=result.reliability;
+        output.replaceChildren(node("strong","Historical-model estimate"),outcomes,
+          node("p",`Model snapshot: ${date(model.data_as_of)} (${days} days old). Club data last seen: ${date(h.last_seen)} / ${date(a.last_seen)}. Listed home venue assumed; no current form, injuries or lineup data.`,"fineprint"),
+          node("p",decisive?`Conditional winner-only probabilities; original draw chance ${(100*result.standard[1]).toFixed(1)}%. Not extra time, penalties or qualification.`:"Three-way regulation-time probabilities; not a real-time forecast.","fineprint"),
+          node("p",bin?.matches?`Historical probability band: ${bin.matches} held-out matches, ${(100*bin.accuracy).toFixed(1)}% observed accuracy.${bin.matches<30?" Small sample.":""}`:"No held-out matches in this probability band.","fineprint"));
+      }catch(error){if(id===generation)output.replaceChildren(node("p",controller.signal.aborted?"Prediction timed out. Retry.":error.message||"Prediction unavailable.","notice"));}
+      finally{clearTimeout(timeout);if(id===generation)button.disabled=false;}
+    }
+    function render() {
+      if (!latest) return;
+      const code=$("fixtures-competition").value, group=latest.competitions[code], state=stateOf(group);
       const matches=group.matches.filter(m=>Date.parse(m.kickoff_utc)>Date.now());
+      const key=JSON.stringify([code,state,group.observed_at,$("fixtures-mode").value,matches.map(m=>m.id)]);
+      if(key===renderedKey)return;renderedKey=key;cancel();$("fixtures-list").replaceChildren();
       const messages={disabled:"Upcoming fixture feed is not enabled on this deployment.",waiting:"Waiting for the first scheduled provider refresh.",unavailable:"The provider schedule is currently unavailable.",expired:"The last provider snapshot expired. Fixtures are hidden until a successful refresh.",fresh:"Cached schedule",stale:"Stale cached schedule — dates may have changed"};
       text("fixtures-status",`${messages[state]}${group.observed_at?` · Last fetched ${displayTime(group.observed_at)}`:""}${["fresh","stale"].includes(state)?` · ${matches.length} upcoming fixtures`:""}`);
       $("fixtures-source").hidden=!latest.enabled;
@@ -370,16 +430,25 @@
       if (!matches.length) $("fixtures-list").append(node("p","No confirmed upcoming club matchups in this snapshot.","muted"));
       for (const match of matches) {
         const card=node("div",undefined,"fixture-row"), when=match.status==="TIMED"?displayTime(match.kickoff_utc):`${date(match.kickoff_utc.slice(0,10))} · Time tentative`;
-        card.append(node("small",when),node("strong",match.home),node("span","vs"),node("strong",match.away));$("fixtures-list").append(card);
+        card.append(node("small",when),node("strong",match.home),node("span","vs"),node("strong",match.away));
+        const actions=node("div",undefined,"fixture-actions");
+        if(match.archive_link && state==="fresh" && client.fixturePrediction){
+          const button=node("button","Predict from archive");button.type="button";
+          const output=node("div",undefined,"fixture-forecast");output.hidden=true;output.setAttribute("role","status");
+          button.setAttribute("aria-label",`Predict ${match.home} vs ${match.away} using archived model`);
+          button.addEventListener("click",()=>predictFixture(code,group,match,output,button));actions.append(button);
+          actions.append(node("span",`Archive: ${date(match.archive_link.data_as_of)}`,"fineprint"));card.append(actions,output);
+        }else{actions.append(node("span",state!=="fresh"?"Refresh schedule before predicting.":"No distinct archived club link; schedule only.","fineprint"));card.append(actions);}
+        $("fixtures-list").append(card);
       }
     }
     async function refresh() {
-      if(pending)return;pending=true;latest=null;$("fixtures-refresh").disabled=true;$("fixtures-list").replaceChildren();
+      if(pending)return;pending=true;latest=null;renderedKey=null;cancel();$("fixtures-refresh").disabled=true;$("fixtures-list").replaceChildren();
       text("fixtures-status","Checking cached schedule…");const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),10000);
       try {latest=await client.fixtures(controller.signal);render();} catch {text("fixtures-status","Schedule service unavailable. Check again later.");$("fixtures-source").hidden=true;}
       finally {clearTimeout(timeout);pending=false;$("fixtures-refresh").disabled=false;}
     }
-    $("fixtures-competition").addEventListener("change",render);$("fixtures-refresh").addEventListener("click",refresh);refresh();
+    $("fixtures-competition").addEventListener("change",render);$("fixtures-mode").addEventListener("change",render);$("fixtures-refresh").addEventListener("click",refresh);refresh();
     // Age and hide old fixtures locally, without keeping Render awake or contacting the provider.
     setInterval(render,60000);
   }
@@ -406,7 +475,7 @@
     $("prev-page").addEventListener("click",() => {page--;renderMatches();});
     $("next-page").addEventListener("click",() => {page++;renderMatches();});
     $("club-a").addEventListener("change",renderComparison); $("club-b").addEventListener("change",renderComparison);
-    renderSeason(); renderComparison(); initLeagues(); initFixtures();
+    renderSeason(); renderComparison(); initLeagues(); initPerformance(); initFixtures();
     try { initPrediction(); } catch { text("pred-error", "Prediction unavailable. Reload the verified bundle."); $("pred-error").hidden = false; }
     $("load-status").hidden = true; $("dashboard").hidden = false;
   }

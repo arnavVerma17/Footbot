@@ -2,9 +2,9 @@
 
 **Football match prediction and analytics engine** — a Python ML project covering Europe's top five domestic leagues and the UEFA Champions League.
 
-Footbot estimates pre-match home-win, draw, and away-win probabilities using chronological match histories. It combines model benchmarking, interactive analytics, tournament simulation, and a prospective prediction ledger in a local FastAPI web application.
+Footbot estimates pre-match home-win, draw, and away-win probabilities using chronological match histories. It combines model benchmarking, interactive analytics, tournament simulation, and a prospective prediction ledger in a local FastAPI web application. The separate public portfolio service uses six historical models and a gated upcoming-fixture cache; Phase 33 adds fixture-linked archive estimates and a historical performance dashboard without collecting provider results.
 
-**Private application:** 1.19.3 | **Python:** 3.12 | **Live portfolio:** [Footbot full-stack historical lab](https://footbot-historical.onrender.com/) · [Offline GitHub Pages](https://arnavverma17.github.io/Footbot/). Phase 30 (public API v1.1.0) is deployed on Render Free. Phase 32 (v1.2.0) adds domestic season analytics and a separately gated upcoming-fixture feed; this candidate is not yet deployed. Model inputs remain historical. The free server may sleep and take over a minute to wake.
+**Private application:** 1.19.3 | **Python:** 3.12 | **Live portfolio:** [Footbot full-stack historical lab](https://footbot-historical.onrender.com/) · [Offline GitHub Pages](https://arnavverma17.github.io/Footbot/). Phase 32 (public API v1.2.0) is deployed on Render Free with domestic season analytics and the authorized upcoming-fixture feed. Phase 33 (v1.3.0) is a local candidate for linked fixture predictions and an expanded performance dashboard. Model inputs remain historical. The free server may sleep and take over a minute to wake.
 
 ## What it can do
 

@@ -60,6 +60,8 @@
       const ids=new Set();
       for(const m of c.matches){
         if(!m || !count(m.id) || m.id===0 || ids.has(m.id) || !timestamp(m.kickoff_utc) || !club(m.home) || !club(m.away) || m.home===m.away || !["TIMED","SCHEDULED"].includes(m.status))fail();
+        const link=m.archive_link;
+        if(link!==null && (!link || !club(link.home) || !club(link.away) || link.home===link.away || !date(link.data_as_of)))fail();
         ids.add(m.id);
       }
     }
@@ -70,7 +72,21 @@
     if(!response.ok || !response.headers.get("content-type")?.startsWith("application/json"))throw new Error("Schedule service unavailable.");
     return validateFixtures(await response.json());
   }
-  const client=Object.freeze({predict,validate,fixtures,validateFixtures});
+  async function fixturePrediction(competition, match, observedAt, mode, model, signal, fetcher=fetch) {
+    const link=match.archive_link;
+    if(!link || link.data_as_of!==model.data_as_of || !Object.hasOwn(model.teams,link.home) || !Object.hasOwn(model.teams,link.away))throw new Error("Fixture clubs could not be linked to this model.");
+    const params=new URLSearchParams({competition,fixture_id:String(match.id),observed_at:observedAt,mode});
+    const response=await fetcher(`/api/public/fixture-predict?${params}`,{method:"GET",credentials:"omit",redirect:"error",cache:"no-store",signal,headers:{Accept:"application/json"}});
+    if(!response.ok)throw new Error(response.status===409 || response.status===404 ? "The fixture snapshot changed. Check the cached schedule again." : response.status===429 ? "Prediction request limit reached. Wait a minute." : "Fixture prediction unavailable.");
+    if(!response.headers.get("content-type")?.startsWith("application/json"))throw new Error("Unexpected prediction response.");
+    const body=await response.json(), fixture=body?.fixture;
+    if(!fixture || body.observed_at!==observedAt || body.forecast_type!=="fixture-linked historical scenario" ||
+       body.venue_assumption!=="Listed home advantage assumed; actual venue not verified." ||
+       ["id","kickoff_utc","home","away","status"].some(k=>fixture[k]!==match[k]) ||
+       !fixture.archive_link || ["home","away","data_as_of"].some(k=>fixture.archive_link[k]!==link[k]))throw new Error("Prediction no longer matches this cached fixture.");
+    return validate(body,{competition,home:link.home,away:link.away,neutral:false,mode},model);
+  }
+  const client=Object.freeze({predict,validate,fixtures,validateFixtures,fixturePrediction});
   if (typeof module === "object" && module.exports) module.exports=client;
   else window.FOOTBOT_SERVER=client;
 })();

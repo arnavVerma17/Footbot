@@ -40,6 +40,8 @@ id_ed25519
 /public-runtime-phase30*/
 /public-runtime-phase32*/
 /public-showcase-phase32*/
+/public-runtime-phase33*/
+/public-showcase-phase33*/
 *.log
 *.joblib
 *.pkl

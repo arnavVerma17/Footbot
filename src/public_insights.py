@@ -2,6 +2,24 @@
 from math import factorial
 
 from src.ucl.public_prediction import features, forecast, predict_probabilities, winner_only
+from src.ucl.data import ALIASES as UCL_ALIASES
+from src.public_domestic import FRENCH_ALIASES
+
+
+def fixture_link(code, model, match):
+    """Exact archive names or reviewed competition-specific source aliases only.
+
+    No fuzzy matching, inferred promotions, cross-league lookup or provider
+    identity claims. Unknown or ambiguous clubs remain schedule-only.
+    """
+    aliases = UCL_ALIASES if code == "ucl" else FRENCH_ALIASES if code == "fr" else {}
+    def resolve(value):
+        candidates = {name for name in (value, aliases.get(value)) if name in model["teams"]}
+        return next(iter(candidates)) if len(candidates) == 1 else None
+    home, away = resolve(match["home"]), resolve(match["away"])
+    if not home or not away or home == away:
+        return None
+    return {"home":home,"away":away,"data_as_of":model["data_as_of"]}
 
 
 def explanation(model, home, away, neutral=False, decisive=False):

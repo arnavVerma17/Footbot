@@ -1,6 +1,7 @@
 """Opt-in, read-only upcoming fixture feed with bounded server-side caching.
 
-Never supplies feature state or predicts a provider fixture. No raw responses,
+Never supplies feature state. A separate read-only archive model can link a
+cached schedule row; its probabilities do not use provider results. No raw responses,
 arbitrary endpoints, client-driven upstream requests, disk cache, or credential logs.
 """
 import asyncio
@@ -55,7 +56,7 @@ def decode_matches(raw, code, observed):
     end = datetime.combine(observed.date()+timedelta(days=WINDOW_DAYS), datetime.min.time(), tzinfo=timezone.utc)
     for row in rows:
         ident = row["id"]
-        if type(ident) is not int or ident <= 0 or ident in seen:
+        if type(ident) is not int or not 0 < ident <= 2**53-1 or ident in seen:
             raise ValueError("Invalid provider fixture identity")
         seen.add(ident)
         if row["status"] not in ("SCHEDULED", "TIMED", "IN_PLAY", "PAUSED", "EXTRA_TIME", "PENALTY_SHOOTOUT",
@@ -152,4 +153,4 @@ class FixtureFeed:
             competitions[code] = {"state":state,"observed_at":stamp(observed) if observed else None,"matches":matches}
         return {"enabled":self.enabled,"source":"football-data.org","attribution":ATTRIBUTION,
                 "window_days":WINDOW_DAYS,"refresh_minutes":REFRESH_SECONDS//60,"competitions":competitions,
-                "scope":"Upcoming fixture schedule only. No live scores, predictions, team-state updates or qualification estimates."}
+                "scope":"Upcoming fixture schedule only; no live scores, team-state updates or qualification estimates."}

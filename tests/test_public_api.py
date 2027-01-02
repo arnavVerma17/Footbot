@@ -4,12 +4,13 @@ import json
 import shutil
 import subprocess
 from itertools import permutations
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlencode
 
 import pytest
 
-from src import public_api, public_guard
+from src import public_api, public_guard, public_fixtures
 from src.public_insights import explanation, meetings
 from src.ucl.public_prediction import features, forecast, predict_probabilities, winner_only
 
@@ -177,15 +178,44 @@ class Element {
 }
 const $=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
 global.document={documentElement:{dataset:{inference:'server'}},getElementById:$,createElement:tag=>new Element(tag)};
-$('pred-mode').value='standard';$('pred-neutral').checked=false;$('pred-explain-outcome').value='favorite';
+$('pred-mode').value='standard';$('pred-neutral').checked=false;$('pred-explain-outcome').value='favorite';$('fixtures-mode').value='standard';$('performance-mode').value='standard';
 const requests=[];
-global.window={FOOTBOT_ARCHIVE:catalog,FOOTBOT_PREDICT:{wholePercent:engine.wholePercent},FOOTBOT_SERVER:{predict(selection,model,signal){return new Promise((resolve,reject)=>requests.push({selection,model,signal,resolve,reject}));}}};
+const fixtureRequests=[], stamp=t=>new Date(t).toISOString().replace(/\.\d+Z$/,'Z'), initialTime=Date.now();
+const observed=stamp(initialTime), future=stamp(initialTime+86400000);
+const linked={id:123,home:'Real Madrid CF',away:'Liverpool FC',status:'TIMED',kickoff_utc:future,archive_link:{home:'Real Madrid',away:'Liverpool',data_as_of:catalog.prediction.data_as_of}};
+const unknown={...linked,id:124,home:'Unknown Club',archive_link:null};
+const schedule={enabled:true,source:'football-data.org',attribution:'Football data provided by the Football-Data.org API',window_days:7,refresh_minutes:15,competitions:Object.fromEntries(['ucl','en','es','de','it','fr'].map(code=>[code,{state:'fresh',observed_at:observed,matches:code==='ucl'?[linked,unknown]:[]}]))};
+let ageTick;global.setInterval=fn=>{ageTick=fn;return 1;};
+global.window={FOOTBOT_ARCHIVE:catalog,FOOTBOT_PREDICT:{wholePercent:engine.wholePercent},FOOTBOT_SERVER:{predict(selection,model,signal){return new Promise((resolve,reject)=>requests.push({selection,model,signal,resolve,reject}));},fixtures(){return Promise.resolve(schedule);},fixturePrediction(code,match,observedAt,mode,model,signal){return new Promise((resolve,reject)=>fixtureRequests.push({code,match,observedAt,mode,model,signal,resolve,reject}));}}};
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 const finish=index=>{const r=requests[index];r.resolve(adapter.validate(responses[r.selection.competition],r.selection,r.model));};
 (async()=>{
   require(root+'/app.js');
   assert.equal(requests.length,1); assert.equal($('pred-result').hidden,true);
   assert.match($('pred-source').textContent,/calculating/);
+  await flush();
+  assert.equal($('performance-body').children.length,6);
+  assert.equal($('performance-body').children[0].children[2].textContent,String(catalog.prediction.report.test.matches));
+  $('performance-mode').value='decisive';$('performance-mode').trigger('change');
+  assert.equal($('performance-body').children[0].children[2].textContent,String(catalog.prediction.report.decisive_test.matches));
+  assert.match($('performance-scope').textContent,/non-draw/);
+  const first=$('fixtures-list').children[0], missing=$('fixtures-list').children[1];
+  assert.match(missing.children[4].children[0].textContent,/schedule only/);
+  first.children[4].children[0].trigger('click');
+  assert.equal(fixtureRequests.length,1);assert.equal(fixtureRequests[0].match.id,123);
+  assert.equal(first.children[5].hidden,false);
+  $('fixtures-mode').value='decisive';$('fixtures-mode').trigger('change');
+  assert.equal(fixtureRequests[0].signal.aborted,true);assert.equal(first.children[5].hidden,true);
+  fixtureRequests[0].resolve(adapter.validate(responses.ucl,{competition:'ucl',home:'Real Madrid',away:'Liverpool',neutral:false,mode:'standard'},catalog.prediction));await flush();assert.equal(first.children[5].hidden,true);
+  $('fixtures-mode').value='standard';$('fixtures-mode').trigger('change');
+  const refreshed=$('fixtures-list').children[0];refreshed.children[4].children[0].trigger('click');
+  fixtureRequests[1].resolve(adapter.validate(responses.ucl,{competition:'ucl',home:'Real Madrid',away:'Liverpool',neutral:false,mode:'standard'},catalog.prediction));await flush();
+  assert.match(refreshed.children[5].children[0].textContent,/Historical-model estimate/);
+  assert.equal(refreshed.children[5].children[1].children.length,3);
+  assert.match(refreshed.children[5].children[2].textContent,/days old/);
+  const normalNow=Date.now;Date.now=()=>initialTime+16*60000;ageTick();Date.now=normalNow;
+  assert.equal(refreshed.children[5].hidden,true);
+  assert.match($('fixtures-list').children[0].children[4].children[0].textContent,/Refresh schedule/);
   $('pred-competition').value='en';$('pred-competition').trigger('change');
   assert.equal(requests.length,2);assert.equal(requests[0].signal.aborted,true);
   finish(1);await flush();assert.equal($('pred-result').hidden,false);
@@ -275,6 +305,94 @@ def test_explanation_neutral_swap_and_conditional_symmetry(state):
     r=meetings(model,"Liverpool","Real Madrid")
     assert h["home_wins"]==r["away_wins"] and h["away_goals"]==r["home_goals"]
     assert meetings(model,"1. FC Union Berlin","1899 Hoffenheim")["played"]==0
+
+
+def test_fixture_linked_predictions_bind_fresh_observation_and_archive_models(state, monkeypatch):
+    app=service(state)
+    now=datetime(2027,1,2,12,tzinfo=timezone.utc)
+    clock=[now]
+    monkeypatch.setattr(public_fixtures,"utc_now",lambda:clock[0])
+    feed=public_fixtures.FixtureFeed("synthetic-provider-test-only")
+    app.app.state.fixtures=feed
+    observed=public_fixtures.stamp(now)
+    inputs={code:list(item["model"]["teams"])[:2] for code,item in state.models.items()}
+    inputs["ucl"]=["Real Madrid CF","Liverpool FC"]
+    def item(ident, home, away, kickoff=now+timedelta(days=1)):
+        return {"id":ident,"home":home,"away":away,"kickoff_utc":public_fixtures.stamp(kickoff),"status":"TIMED"}
+    for code,pair in inputs.items():
+        rows=[item(1,*pair),item(2,pair[0],"Unseen synthetic club"),item(3,pair[0],pair[1],now-timedelta(minutes=1))]
+        if code=="ucl": rows.append(item(4,"Real Madrid CF","Real Madrid"))
+        feed._snapshots[code]=(now,rows)
+    path="/api/public/fixture-predict"
+    async def run():
+        status,_,body=await request(app,"/api/public/fixtures")
+        schedule=json.loads(body)
+        assert status==200 and schedule["enabled"]
+        browser_cases=[]
+        for code,group in schedule["competitions"].items():
+            model=state.models[code]["model"]
+            match=group["matches"][0]
+            link=match["archive_link"]
+            assert group["state"]=="fresh" and group["observed_at"]==observed
+            assert link["home"] in model["teams"] and link["away"] in model["teams"] and link["data_as_of"]==model["data_as_of"]
+            assert group["matches"][1]["archive_link"] is None
+            assert 3 not in [m["id"] for m in group["matches"]]
+            if code=="ucl":
+                assert (link["home"],link["away"])==("Real Madrid","Liverpool")
+                assert group["matches"][2]["archive_link"] is None
+            params={"competition":code,"fixture_id":"1","observed_at":observed}
+            for mode in ("standard","decisive"):
+                status,_,body=await request(app,path,params={**params,"mode":mode})
+                result=json.loads(body)
+                assert status==200 and result["fixture"]==match and result["observed_at"]==observed and result["neutral"] is False
+                ordinary=json.loads((await request(app,"/api/public/predict",params={"competition":code,"home":link["home"],"away":link["away"],"mode":mode}))[2])
+                assert all(result[k]==v for k,v in ordinary.items())
+                assert result["forecast_type"]=="fixture-linked historical scenario"
+                browser_cases.append({"code":code,"match":match,"observed":observed,"mode":mode,"model":model,"body":result})
+            assert (await request(app,path,params={**params,"fixture_id":"2"}))[0]==422
+            assert (await request(app,path,params={**params,"fixture_id":"3"}))[0]==404
+            assert (await request(app,path,params={**params,"fixture_id":"99999"}))[0]==404
+        base={"competition":"ucl","fixture_id":"1","observed_at":observed}
+        for change in ({"fixture_id":"01"},{"fixture_id":"9007199254740992"},{"fixture_id":"-1"},{"mode":"penalties"},{"competition":"unknown"},{"observed_at":"now"},{"home":"Real Madrid"}):
+            assert (await request(app,path,params={**base,**change}))[0]==422
+        assert (await request(app,path,params={**base,"fixture_id":"4"}))[0]==422
+        assert (await request(app,path,params={**base,"observed_at":"2027-01-02T11:59:59Z"}))[0]==409
+        assert (await request(app,path,params=base,method="POST"))[0]==403
+        assert (await request(app,path,params=base,headers=[(b"origin",b"https://evil.test")]))[0]==403
+        feed._failed.add("ucl")
+        assert (await request(app,path,params=base))[0]==409
+        feed._failed.clear();clock[0]=now+timedelta(minutes=15)
+        assert (await request(app,path,params=base))[0]==409
+        clock[0]=now+timedelta(hours=1)
+        assert (await request(app,path,params=base))[0]==409
+        app.app.state.fixtures=public_fixtures.FixtureFeed()
+        assert (await request(app,path,params=base))[0]==409
+        return schedule,browser_cases
+    schedule,cases=asyncio.run(run())
+    node=shutil.which("node")
+    if not node:
+        return
+    script=r'''
+const assert=require('node:assert/strict');const c=require(process.argv[1]);
+const {schedule,cases}=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+assert.equal(c.validateFixtures(schedule).enabled,true);
+assert.throws(()=>c.validateFixtures({...schedule,competitions:{...schedule.competitions,ucl:{...schedule.competitions.ucl,matches:[{...schedule.competitions.ucl.matches[0],archive_link:{home:'X',away:'X',data_as_of:'2025-01-01'}}]}}}));
+(async()=>{for(const {code,match,observed,mode,model,body} of cases){
+  const signal=new AbortController().signal;
+  const response=payload=>({ok:true,headers:{get:()=> 'application/json'},json:async()=>payload});
+  const result=await c.fixturePrediction(code,match,observed,mode,model,signal,async(url,options)=>{
+    const u=new URL(url,'https://example.invalid');assert.equal(u.pathname,'/api/public/fixture-predict');
+    assert.deepEqual(Object.fromEntries(u.searchParams),{competition:code,fixture_id:String(match.id),observed_at:observed,mode});
+    assert.equal(options.signal,signal);assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');return response(body);
+  });
+  assert.deepEqual(result.probabilities,body.probabilities);
+  for(const bad of [{...body,observed_at:'wrong'},{...body,fixture:{...body.fixture,id:999}},{...body,fixture:{...body.fixture,kickoff_utc:'wrong'}},{...body,forecast_type:'live'},{...body,snapshot_sha256:'wrong'}])
+    await assert.rejects(c.fixturePrediction(code,match,observed,mode,model,signal,async()=>response(bad)));
+  await assert.rejects(c.fixturePrediction(code,match,observed,mode,model,signal,async()=>({ok:false,status:409})),/snapshot changed/);
+}})().catch(e=>{console.error(e);process.exitCode=1});
+'''
+    adapter=Path(__file__).resolve().parents[1]/"web/showcase/server-prediction.js"
+    subprocess.run([node,"-e",script,str(adapter)],input=json.dumps({"schedule":schedule,"cases":cases}),encoding="utf-8",check=True,timeout=30)
 
 
 def test_server_explanation_matches_independent_permutation_oracle(state):

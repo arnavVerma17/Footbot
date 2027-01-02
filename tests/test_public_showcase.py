@@ -81,6 +81,10 @@ def test_public_showcase_browser_contract(tmp_path):
         assert f'id="{identifier}"' in html
     for identifier in ('league-code','league-season','league-table-body','league-club','league-venue','league-recent'):
         assert f'id="{identifier}"' in html
+    for identifier in ('performance-mode','performance-body','performance-competition','performance-calibration','fixtures-mode'):
+        assert f'id="{identifier}"' in html
+    assert 'Live forecast accuracy is not measured yet' in html
+    assert 'id="fixtures" class="panel" aria-labelledby="fixtures-title" hidden' in html
     assert 'engine.explain(model' in js and 'engine.meetings(model' in js
     assert 'innerHTML' not in js and 'fetch(' not in js and 'XMLHttpRequest' not in js
     assert 'textContent' in js

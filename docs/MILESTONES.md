@@ -2,9 +2,15 @@
 
 A Python machine-learning project for pre-match probabilities across the Premier League, La Liga, Serie A, Bundesliga, and Ligue 1. The local historical dataset contains **18,011 matches from August 2015 to May 2025**. This project is an analytics experiment, not a live score or betting system.
 
-## Current milestone: Phase 32 - Domestic season intelligence & upcoming fixtures (local candidate)
+## Current milestone: Phase 33 - Fixture-linked historical predictions & performance dashboard (local candidate)
 
-Five domestic leagues now have 24 completed seasons with searchable computed standings, match/goal statistics, club venue splits and season-end last-five results. The data is derived from the same 8,602 verified CC0 match records used by the public models. A new optional upcoming-fixture worker uses the owner's confirmed authorized Render domain, fixed football-data.org competition endpoints, 15-minute refresh cycles, in-memory expiry, and a cache-only read endpoint. It requires a separately configured server credential and explicit opt-in; no credential is in the source, Pages bundle, local runtime or prediction model. Provider integration is not yet exercised on the real domain. See [public backend](PUBLIC_BACKEND.md#phase-32--domestic-season-intelligence-and-upcoming-fixture-feed).
+Public API v1.3.0 adds explicit archive-club links on cached fixtures. Only a fresh, unchanged observation of a future fixture with two distinct archive clubs can be used in `/api/public/fixture-predict`; both outcome modes use exactly the existing fitted historical model. It does not fetch provider results, extrapolate missing seasons, guess unmatched clubs, or record prospective forecasts. The hosted UI displays the model snapshot age and club last-seen dates alongside the schedule. A new historical model-performance workspace compares the six models with the frequency baselines, displays chronological test windows/sample sizes, and includes per-competition calibration bands in both modes. Available in the offline archive as well; fixtures remain hosted-only. See [public backend](PUBLIC_BACKEND.md#phase-33---fixture-linked-historical-predictions-and-model-performance).
+
+The owner has not confirmed permission for using completed provider results as derived features or keeping a forecast/result history. True recent-result state updates and durable prospective evaluation are deliberately deferred; no new provider request or cloud resource is introduced.
+
+## Phase 32 - Domestic season intelligence & upcoming fixtures (deployed)
+
+Five domestic leagues now have 24 completed seasons with searchable computed standings, match/goal statistics, club venue splits and season-end last-five results. The data is derived from the same 8,602 verified CC0 match records used by the public models. A new optional upcoming-fixture worker uses the owner's confirmed authorized Render domain, fixed football-data.org competition endpoints, 15-minute refresh cycles, in-memory expiry, and a cache-only read endpoint. Commit `75865b7` passed 108 source tests and the Linux runtime and dependency audit. The Render v1.2.0 deployment passed eight historical checks; after the owner securely configured the credential, all six provider competition snapshots were fresh and 59 upcoming fixtures were returned in the seven-day window. The hosted Premier League fixture selector displayed 20 entries. This is a point-in-time verification, not a permanent coverage guarantee. See [public backend](PUBLIC_BACKEND.md#phase-32--domestic-season-intelligence-and-upcoming-fixture-feed).
 
 ## Phase 31 - Historical backend deployment (live)
 
@@ -420,4 +426,4 @@ The generated artifacts are local files and are excluded by `.gitignore`; regene
 
 ## Next milestone
 
-Validate Phase 32 locally, then commit and require exact-commit source/runtime CI. Deploy historical analytics first; opt in to the upcoming fixture feed only with the authorized domain credential and verified provider response coverage. Do not describe historical model probabilities as live forecasts.
+Validate Phase 33 locally, then commit and require exact-commit source/runtime CI before manually deploying to the existing Render Free service. After deployment, verify fresh cached fixture links and both forecast modes, unknown-club exclusions, model age labels and performance comparisons. For real-time team-state updates, first confirm the permitted result coverage and derived-data use, obtain the uninterrupted post-archive results, and plan durable write-once pre-kickoff forecasts with result reconciliation. Do not describe historical model probabilities as live forecasts.

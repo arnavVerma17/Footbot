@@ -55,11 +55,12 @@ jobs:
             if curl -fsS --max-time 2 http://127.0.0.1:8014/readyz -o "$RUNNER_TEMP/footbot-ready.json"; then break; fi
             sleep 1
           done
-          python -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["ready"] and not r["live"] and not r["fixtures_enabled"] and r["version"]=="1.2.0"' "$RUNNER_TEMP/footbot-ready.json"
+          python -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["ready"] and not r["live"] and not r["fixtures_enabled"] and r["version"]=="1.3.0"' "$RUNNER_TEMP/footbot-ready.json"
           curl -fsS --max-time 10 -G http://127.0.0.1:8014/api/public/predict --data-urlencode competition=ucl --data-urlencode 'home=Real Madrid' --data-urlencode away=Liverpool --data-urlencode mode=decisive -o "$RUNNER_TEMP/footbot-predict.json"
           python -c 'import json,sys; p=json.load(open(sys.argv[1])); assert p["probabilities"][1]==0 and abs(sum(p["probabilities"])-1)<1e-9 and len(p["contributions"])==5' "$RUNNER_TEMP/footbot-predict.json"
           curl -fsS --max-time 10 'http://127.0.0.1:8014/api/public/league-season?competition=en&season=2024-25' -o "$RUNNER_TEMP/footbot-league.json"
           python -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["matches"]==380 and r["standings"][0]["club"]=="Liverpool FC"' "$RUNNER_TEMP/footbot-league.json"
           curl -fsS --max-time 10 http://127.0.0.1:8014/api/public/fixtures -o "$RUNNER_TEMP/footbot-fixtures.json"
           python -c 'import json,sys; r=json.load(open(sys.argv[1])); assert not r["enabled"] and all(c["state"]=="disabled" for c in r["competitions"].values())' "$RUNNER_TEMP/footbot-fixtures.json"
+          test "$(curl -sS -o /dev/null -w '%{http_code}' 'http://127.0.0.1:8014/api/public/fixture-predict?competition=en&fixture_id=1&observed_at=2027-01-01T00%3A00%3A00Z')" = 409
           test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8014/api/live)" = 403

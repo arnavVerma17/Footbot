@@ -20,11 +20,11 @@ from starlette.responses import JSONResponse, Response
 
 from src.public_guard import ASSET_PATHS, PublicGuard
 from src.public_fixtures import DOMAIN, FixtureFeed
-from src.public_insights import explanation, meetings
+from src.public_insights import explanation, meetings, fixture_link
 from src.public_showcase import OUTPUT_FILES, TEMPLATE, _expected_bundle, archive_script, digest
 
-API_VERSION = "1.2.0"
-SCOPE = "Archived research only; not live fixtures, current team form, or qualification forecasts."
+API_VERSION = "1.3.0"
+SCOPE = "Archived model inputs only; not current team form, live scores, or qualification forecasts."
 MEDIA = {"index.html":"text/html", "style.css":"text/css", "app.js":"text/javascript",
          "prediction.js":"text/javascript", "archive.js":"text/javascript", "server-prediction.js":"text/javascript",
          "build-manifest.json":"application/json"}
@@ -212,6 +212,14 @@ def create_app(config=None):
             raise HTTPException(422, "Unknown archived club for this competition.")
         return result
 
+    def prediction(code, model, home, away, neutral, mode):
+        h, a = team(model,home), team(model,away)
+        result = explanation(model,home,away,neutral,mode=="decisive")
+        return {"competition":code, "home":home, "away":away, "neutral":neutral, "mode":mode,
+                "model_version":model["version"], "data_as_of":model["data_as_of"], "snapshot_sha256":model["snapshot_sha256"],
+                "classes":model["classes"], **result, "home_context":h, "away_context":a, "head_to_head":meetings(model,home,away),
+                "scope":SCOPE, "conditional_note":"Conditional on a decisive 90-minute result, not extra time or penalties." if mode=="decisive" else None}
+
     @app.api_route("/healthz", methods=["GET","HEAD"])
     async def health():
         return {"healthy":True, "service":"footbot-public", "version":API_VERSION}
@@ -262,12 +270,7 @@ def create_app(config=None):
         home, away, venue, mode = p["home"], p["away"], p.get("neutral","false"), p.get("mode","standard")
         if home == away or venue not in ("true","false") or mode not in ("standard","decisive"):
             raise HTTPException(422, "Choose distinct archived clubs and a valid venue and prediction mode.")
-        h, a = team(model,home), team(model,away)
-        result = explanation(model,home,away,venue=="true",mode=="decisive")
-        return {"competition":p["competition"], "home":home, "away":away, "neutral":venue=="true", "mode":mode,
-                "model_version":model["version"], "data_as_of":model["data_as_of"], "snapshot_sha256":model["snapshot_sha256"],
-                "classes":model["classes"], **result, "home_context":h, "away_context":a, "head_to_head":meetings(model,home,away),
-                "scope":SCOPE, "conditional_note":"Conditional on a decisive 90-minute result, not extra time or penalties." if mode=="decisive" else None}
+        return prediction(p["competition"],model,home,away,venue=="true",mode)
 
     @app.get("/api/public/season")
     async def season(request: Request):
@@ -291,8 +294,36 @@ def create_app(config=None):
     @app.get("/api/public/fixtures")
     async def fixtures(request: Request):
         query(request)
-        resources()
-        return app.state.fixtures.view()
+        models = resources().models
+        view = app.state.fixtures.view()
+        for code, group in view["competitions"].items():
+            group["matches"] = [{**m,"archive_link":fixture_link(code,models[code]["model"],m)} for m in group["matches"]]
+        return view
+
+    @app.get("/api/public/fixture-predict")
+    async def fixture_prediction(request: Request):
+        p = query(request, required=("competition","fixture_id","observed_at"), optional=("mode",))
+        code, raw_id, mode = p["competition"], p["fixture_id"], p.get("mode","standard")
+        model = get_model(code)["model"]
+        if (not re.fullmatch(r"[1-9][0-9]{0,15}",raw_id) or int(raw_id)>2**53-1
+                or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z",p["observed_at"])
+                or mode not in ("standard","decisive")):
+            raise HTTPException(422,"Invalid fixture identity or prediction mode.")
+        # Same instantaneous in-memory view for freshness, identity and cutoff.
+        # A stale/replaced observation cannot be silently used as a new forecast.
+        group = app.state.fixtures.view()["competitions"][code]
+        if group["state"]!="fresh" or group["observed_at"]!=p["observed_at"]:
+            raise HTTPException(409,"Fixture snapshot unavailable or changed. Check the cached schedule again.")
+        match = next((m for m in group["matches"] if m["id"]==int(raw_id)),None)
+        if match is None:
+            raise HTTPException(404,"Upcoming fixture not found in the current snapshot.")
+        link = fixture_link(code,model,match)
+        if link is None:
+            raise HTTPException(422,"Both listed clubs must link to distinct archived club names.")
+        return {**prediction(code,model,link["home"],link["away"],False,mode),
+                "fixture":{**match,"archive_link":link},"observed_at":group["observed_at"],
+                "venue_assumption":"Listed home advantage assumed; actual venue not verified.",
+                "forecast_type":"fixture-linked historical scenario"}
 
     # Only the exact generated files; no StaticFiles directory or arbitrary path.
     def asset_endpoint(name):

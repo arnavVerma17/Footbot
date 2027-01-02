@@ -15,7 +15,7 @@
   <a class="skip" href="#main">Skip to content</a>
   <header class="topbar">
     <a class="brand" href="#main"><span class="brand-mark" aria-hidden="true"><i></i></span><span>Foot<span class="accent">bot</span><small>European archive</small></span></a>
-    <nav aria-label="Main navigation"><a href="#predict">Predict</a><a href="#leagues">Leagues</a><a id="fixtures-nav" href="#fixtures" hidden>Fixtures</a><a href="#season">UCL</a><a href="#results">Results</a><a href="#compare">Compare</a><a href="#champions">Champions</a></nav>
+    <nav aria-label="Main navigation"><a href="#predict">Predict</a><a href="#performance">Performance</a><a href="#leagues">Leagues</a><a id="fixtures-nav" href="#fixtures" hidden>Fixtures</a><a href="#season">UCL</a><a href="#results">Results</a><a href="#compare">Compare</a><a href="#champions">Champions</a></nav>
     <a class="source-link" href="https://github.com/arnavVerma17/Footbot">Source code <span aria-hidden="true">↗</span></a>
   </header>
   <main id="main" class="shell">
@@ -88,6 +88,17 @@
         </div>
       </section>
 
+      <section id="performance" class="panel" aria-labelledby="performance-title">
+        <div class="panel-heading controls-heading"><div><h2 id="performance-title">Model performance</h2><p class="muted">Out-of-sample historical tests across six competitions.</p></div><div class="field"><label for="performance-mode">Evaluation mode</label><select id="performance-mode"><option value="standard">Win / draw / loss</option><option value="decisive">Winner only (decisive matches)</option></select></div></div>
+        <p id="performance-scope" class="notice"></p>
+        <div class="table-scroll" tabindex="0" aria-label="Held-out model and baseline comparisons"><table><thead><tr><th scope="col">Competition</th><th scope="col">Test seasons</th><th scope="col">Matches</th><th scope="col">Accuracy</th><th scope="col">Baseline</th><th scope="col">Accuracy lift</th><th scope="col">Log loss / base</th><th scope="col">Brier / base</th></tr></thead><tbody id="performance-body"></tbody></table></div>
+        <p class="fineprint">Accuracy lift is in percentage points. Lower log loss and Brier score are better. The baseline uses training outcome frequencies. Different competitions have different test windows and sample sizes.</p>
+        <div class="insight-section"><div class="insight-heading"><div><h3>Calibration by probability band</h3><p class="muted">Compare mean top-outcome probability with the observed accuracy in that test group.</p></div><div class="field explain-control"><label for="performance-competition">Competition</label><select id="performance-competition"></select></div></div>
+          <div class="table-scroll" tabindex="0" aria-label="Historical calibration bands"><table><thead><tr><th scope="col">Probability band</th><th scope="col">Matches</th><th scope="col">Predicted</th><th scope="col">Observed</th><th scope="col">Gap</th></tr></thead><tbody id="performance-calibration"></tbody></table></div><p class="fineprint" id="performance-calibration-note"></p>
+        </div>
+        <p class="notice">Live forecast accuracy is not measured yet. These are chronological retrospective tests, not predictions recorded before today's matches.</p>
+      </section>
+
       <section id="leagues" class="panel" aria-labelledby="league-title">
         <div class="panel-heading controls-heading"><div><h2 id="league-title">Domestic league intelligence</h2><p class="muted" id="league-coverage"></p></div><div class="filters"><div class="field"><label for="league-code">League</label><select id="league-code"></select></div><div class="field"><label for="league-season">Archived season</label><select id="league-season"></select></div></div></div>
         <div class="league-kpis" id="league-kpis"></div>
@@ -101,7 +112,8 @@
       </section>
 
       <section id="fixtures" class="panel" aria-labelledby="fixtures-title" hidden>
-        <div class="panel-heading controls-heading"><div><h2 id="fixtures-title">Upcoming fixtures</h2><p class="muted">Separate provider schedule; never used as live model inputs.</p></div><div class="filters"><div class="field"><label for="fixtures-competition">Fixture competition</label><select id="fixtures-competition"></select></div><button type="button" id="fixtures-refresh">Check cached schedule</button></div></div>
+        <div class="panel-heading controls-heading"><div><h2 id="fixtures-title">Upcoming fixtures</h2><p class="muted">Current schedule with optional archived-model predictions for linked clubs.</p></div><div class="filters"><div class="field"><label for="fixtures-competition">Fixture competition</label><select id="fixtures-competition"></select></div><div class="field"><label for="fixtures-mode">Fixture prediction mode</label><select id="fixtures-mode"><option value="standard">Win / draw / loss</option><option value="decisive">Winner only (no draw)</option></select></div><button type="button" id="fixtures-refresh">Check cached schedule</button></div></div>
+        <p class="fineprint">Predictions use the model's frozen archive, not current form. Listed home advantage is assumed; venue is not verified. Winner-only probabilities are conditional on no 90-minute draw. Unknown clubs and stale schedules cannot be predicted.</p>
         <p id="fixtures-status" class="notice" role="status">Checking schedule availability…</p><div id="fixtures-list" class="fixtures-list"></div>
         <p class="fineprint" id="fixtures-source" hidden></p>
       </section>
